@@ -8,7 +8,7 @@ This branch records the integrated veto-calibration milestone separately from th
 
 ## Recorded results
 
-- Python unit/integration tests: **30/30 passed**.
+- Python unit/integration tests: **32/32 passed**.
 - Python bytecode compilation: passed.
 - Native TLC: **17 configurations completed**; 7 secure/positive configurations completed without invariant violations and 10 deliberately unsafe negative controls produced expected counterexamples.
 - TLC version: 2026.12.24.010009.
