@@ -1,0 +1,106 @@
+{
+  "checker": "Python explicit-state mirror, not TLC",
+  "session": {
+    "as written": {
+      "states": 1986,
+      "violated": [],
+      "flow_reachable": true,
+      "expected": [],
+      "as_expected": true
+    },
+    "without nonce match": {
+      "states": 2902,
+      "violated": [
+        "ChallengeAcceptedAtMostOnce"
+      ],
+      "flow_reachable": true,
+      "expected": [
+        "ChallengeAcceptedAtMostOnce"
+      ],
+      "as_expected": true
+    },
+    "without unused check": {
+      "states": 1986,
+      "violated": [],
+      "flow_reachable": true,
+      "expected": [],
+      "as_expected": true
+    },
+    "without both": {
+      "states": 3646,
+      "violated": [
+        "ChallengeAcceptedAtMostOnce"
+      ],
+      "flow_reachable": true,
+      "expected": [
+        "ChallengeAcceptedAtMostOnce"
+      ],
+      "as_expected": true
+    },
+    "without lease expiry": {
+      "states": 1662,
+      "violated": [
+        "RevokedFlowsEventuallyClose"
+      ],
+      "flow_reachable": true,
+      "expected": [
+        "RevokedFlowsEventuallyClose"
+      ],
+      "as_expected": true
+    },
+    "without OpenFlow guard": {
+      "states": 1986,
+      "violated": [
+        "NoNewFlowWhenBarred"
+      ],
+      "flow_reachable": true,
+      "expected": [
+        "NoNewFlowWhenBarred"
+      ],
+      "as_expected": true
+    }
+  },
+  "replay": {
+    "atomic": {
+      "states": 4,
+      "violated": [],
+      "trace": null,
+      "expected": [],
+      "as_expected": true
+    },
+    "split": {
+      "states": 45,
+      "violated": [
+        "ProofAcceptedAtMostOnce"
+      ],
+      "trace": [
+        "Check(r1,p1)",
+        "Check(r2,p1)",
+        "Commit(r1)",
+        "Commit(r2)"
+      ],
+      "expected": [
+        "ProofAcceptedAtMostOnce"
+      ],
+      "as_expected": true
+    },
+    "local": {
+      "states": 16,
+      "violated": [
+        "ProofAcceptedAtMostOnce"
+      ],
+      "trace": [
+        "LocalAccept(r1,p1)",
+        "LocalAccept(r2,p1)"
+      ],
+      "expected": [
+        "ProofAcceptedAtMostOnce"
+      ],
+      "as_expected": true
+    }
+  },
+  "sha256": {
+    "ZTReplay.tla": "6e29b0ad753761411ef428865916f0878aaa29fb33a85cc2d346b026e09088f1",
+    "ZTSession.tla": "6ec87b16782103639aacdda2728ebfe4f15f19869ddbc6d0d45c2b5a86637f10"
+  }
+}
