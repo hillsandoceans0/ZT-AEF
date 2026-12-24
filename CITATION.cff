@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use ZT-AEF in your research, please cite this repository."
+title: "ZT-AEF — Zero-Trust AI Execution Framework"
+authors:
+  - family-names: Chowdhury
+    given-names: Anirban
+version: "v2.1.2"
+date-released: "2026-12-24"
+type: software
+license: Apache-2.0
+repository-code: "https://github.com/hillsandoceans0/ZT-AEF"
+url: "https://github.com/hillsandoceans0/ZT-AEF/releases/tag/v2.1.2"
+abstract: "A proposed governance and execution-control architecture for AI systems, separating cognition and legitimate research from authority to perform consequential external actions. Includes formal TLA+ specifications and finite native TLC model-checking results with documented limitations."
+keywords:
+  - AI governance
+  - AI safety
+  - zero trust
+  - formal methods
+  - TLA+
+  - model checking
