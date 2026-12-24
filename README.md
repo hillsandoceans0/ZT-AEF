@@ -94,8 +94,8 @@ Technical criticism, counterexamples, alternative designs, and reproducible expe
 
 ## Research manuscript and submission source
 
-- [Research manuscript (Markdown)](docs/ZT-AEF_Research_Paper_v1.0.md)
-- [Research manuscript (PDF)](docs/ZT-AEF_Research_Paper_v1.0.pdf)
+- [Research manuscript (Markdown)](docs/ZT-AEF_Research_Paper_v1.0.md) — source draft
+- [Research manuscript v1.1 (PDF)](docs/ZT-AEF_Research_Paper_v1.1.pdf)
 - [Technical specification v2.1.2](docs/ZT-AEF_Technical_Specification_v2.1.2.md)
 - [LaTeX manuscript source](arxiv/ZT-AEF_v1.0.tex)
 - [BibTeX references](arxiv/references.bib)
