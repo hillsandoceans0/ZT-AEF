@@ -1,0 +1,60 @@
+TLC2 Version 2026.12.24.010009 (rev: 8650790)
+Running breadth-first search Model-Checking with fp 57 and seed 2836941600193164527 with 1 worker on 4 cores with 910MB heap and 64MB offheap memory [pid: 2116] (Linux 6.18.64 amd64, Debian 21.0.12.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /mnt/data/ZT-AEF_v2_1_2_native_tlc/ZTReplay.tla
+Parsing file /tmp/tlc-4853593228102543262/Naturals.tla (jar:file:/mnt/data/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-4853593228102543262/_TLCTrace.tla (jar:file:/mnt/data/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-4853593228102543262/TLC.tla (jar:file:/mnt/data/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-4853593228102543262/TLCExt.tla (jar:file:/mnt/data/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file /tmp/tlc-4853593228102543262/Sequences.tla (jar:file:/mnt/data/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-4853593228102543262/FiniteSets.tla (jar:file:/mnt/data/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-4853593228102543262/Integers.tla (jar:file:/mnt/data/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module ZTReplay
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module ZTReplay
+Starting... (2026-12-24 09:40:10)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-24 09:40:11.
+Error: Invariant ProofAcceptedAtMostOnce is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ pending = (r1 :> "none" @@ r2 :> "none")
+/\ shared = {}
+/\ accepts = (p1 :> 0 @@ p2 :> 0)
+/\ local = (r1 :> {} @@ r2 :> {})
+
+State 2: <Check(r1,p1) line 30, col 3 to line 32, col 41 of module ZTReplay>
+/\ pending = (r1 :> p1 @@ r2 :> "none")
+/\ shared = {}
+/\ accepts = (p1 :> 0 @@ p2 :> 0)
+/\ local = (r1 :> {} @@ r2 :> {})
+
+State 3: <Check(r2,p1) line 30, col 3 to line 32, col 41 of module ZTReplay>
+/\ pending = (r1 :> p1 @@ r2 :> p1)
+/\ shared = {}
+/\ accepts = (p1 :> 0 @@ p2 :> 0)
+/\ local = (r1 :> {} @@ r2 :> {})
+
+State 4: <Commit(r1) line 35, col 3 to line 38, col 20 of module ZTReplay>
+/\ pending = (r1 :> "none" @@ r2 :> p1)
+/\ shared = {p1}
+/\ accepts = (p1 :> 1 @@ p2 :> 0)
+/\ local = (r1 :> {} @@ r2 :> {})
+
+State 5: <Commit(r2) line 35, col 3 to line 38, col 20 of module ZTReplay>
+/\ pending = (r1 :> "none" @@ r2 :> "none")
+/\ shared = {p1}
+/\ accepts = (p1 :> 2 @@ p2 :> 0)
+/\ local = (r1 :> {} @@ r2 :> {})
+
+34 states generated, 22 distinct states found, 7 states left on queue.
+The depth of the complete state graph search is 5.
+Finished in 00s at (2026-12-24 09:40:11)
+Trace exploration spec path: ./ZTReplay_TTrace_1798105210.tla
