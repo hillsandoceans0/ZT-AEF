@@ -38,11 +38,19 @@ This paper contributes:
 - finite native TLC results, counterexamples, and explicit limitations;
 - an engineering roadmap for implementation-level evaluation.
 
-## 2. Related conceptual foundations
+## 2. Related work and conceptual foundations
 
-ZT-AEF draws on established security concepts rather than claiming to invent them: zero-trust architecture, least privilege, capability-based authorization, proof-of-possession, replay protection, policy decision and enforcement points, attestation, and formal specification. The proposal's focus is their composition around AI-initiated consequential actions and the explicit distinction between the ability to formulate an action and the authority to execute it.
+ZT-AEF builds on established security and risk-management foundations; it does not introduce zero trust, proof-of-possession, or formal specification as new concepts.
 
-This paper does not claim a comprehensive literature review or novelty over every existing authorization architecture. A publication-ready scholarly submission should add a carefully scoped, verified bibliography and compare ZT-AEF against relevant standards and prior systems before making strong novelty claims.
+NIST SP 800-207 describes zero-trust architecture as a resource-focused approach in which subject and device authentication and authorization are evaluated before access to enterprise resources is established [1]. ZT-AEF adopts this resource- and request-oriented perspective but applies it specifically to AI-initiated consequential operations, making the action, destination audience, execution gateway, and bounded capability explicit in one authorization expression.
+
+The NIST AI Risk Management Framework provides a voluntary, lifecycle-oriented structure for incorporating trustworthiness considerations into the design, development, use, and evaluation of AI systems [2]. Its Generative AI Profile further identifies risks and suggested risk-management actions for generative AI contexts [3]. These frameworks address broad organizational AI risk management; ZT-AEF is intended as a complementary technical control architecture for authorization at the boundary of consequential external execution. It does not replace lifecycle risk management, governance, human oversight, or domain-specific safeguards.
+
+Proof-of-possession and replay resistance also have established precedents. IETF RFC 9449 specifies Demonstrating Proof of Possession (DPoP) for sender-constraining OAuth tokens and detecting replay of access and refresh tokens [4]. Importantly, RFC 9449 states that a DPoP proof by itself is not an authentication or access-control mechanism. ZT-AEF similarly treats proof-of-possession as one mandatory predicate rather than as sufficient authorization. RFC 9700 documents current OAuth 2.0 security best practices and updates the associated threat model [5]. These standards provide relevant protocol-level mechanisms, but they do not by themselves specify the complete AI-action governance model proposed here.
+
+The formal specifications use the Temporal Logic of Actions (TLA+) and the TLC model checker. Lamport's *Specifying Systems* provides the foundational treatment of TLA+ and its use in specifying and checking concurrent and distributed systems [6]. The present models are deliberately finite abstractions; their checked properties must be interpreted only within the supplied specifications and configurations.
+
+The intended contribution is therefore not a claim to have invented the component security mechanisms. It is a proposed composition and governance framing: bind an AI-initiated operation to identity, proof, attestation, freshness, policy, audience, enforcement boundary, and risk approval, then grant only a short-lived and narrowly scoped capability. The extent to which this composition is novel or superior to particular existing systems remains a question for a fuller comparative study and independent review.
 
 ## 3. System model
 
@@ -175,3 +183,18 @@ ZT-AEF proposes a zero-trust authorization boundary for consequential AI executi
 The framework is a research proposal and formal-design exploration, not a certified standard or production security guarantee. Its intended contribution is to advance a practical governance distinction: restrict dangerous usage and consequential execution authority without unnecessarily restricting legitimate innovation and research.
 
 **Author:** Anirban Chowdhury
+
+
+## References
+
+[1] S. Rose, O. Borchert, S. Mitchell, and S. Connelly, “Zero Trust Architecture,” National Institute of Standards and Technology, NIST Special Publication 800-207, Aug. 2020. doi: [10.6028/NIST.SP.800-207](https://doi.org/10.6028/NIST.SP.800-207).
+
+[2] E. Tabassi, “Artificial Intelligence Risk Management Framework (AI RMF 1.0),” National Institute of Standards and Technology, NIST AI 100-1, Jan. 2023. doi: [10.6028/NIST.AI.100-1](https://doi.org/10.6028/NIST.AI.100-1).
+
+[3] C. Autio, R. Schwartz, J. Dunietz, S. Jain, M. Stanley, E. Tabassi, P. Hall, and K. Roberts, “Artificial Intelligence Risk Management Framework: Generative Artificial Intelligence Profile,” National Institute of Standards and Technology, NIST AI 600-1, July 2024. doi: [10.6028/NIST.AI.600-1](https://doi.org/10.6028/NIST.AI.600-1).
+
+[4] D. Fett, B. Campbell, J. Bradley, T. Lodderstedt, M. Jones, and D. Waite, “OAuth 2.0 Demonstrating Proof of Possession (DPoP),” IETF RFC 9449, Sept. 2023. doi: [10.17487/RFC9449](https://doi.org/10.17487/RFC9449).
+
+[5] T. Lodderstedt, J. Bradley, A. Labunets, and D. Fett, “Best Current Practice for OAuth 2.0 Security,” IETF RFC 9700, Jan. 2025. doi: [10.17487/RFC9700](https://doi.org/10.17487/RFC9700).
+
+[6] L. Lamport, *Specifying Systems: The TLA+ Language and Tools for Hardware and Software Engineers*. Addison-Wesley, 2002. ISBN 0-321-14306-X. Available at: https://lamport.org/tla/book.html.
