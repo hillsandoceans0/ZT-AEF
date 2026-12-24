@@ -1,0 +1,36 @@
+name: Veto calibration prototype tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "prototype/veto_calibration/**"
+      - ".github/workflows/veto-calibration-tests.yml"
+      - "formal/ZTVetoIntegrated.tla"
+      - "formal/ZTVetoIntegrated_*.cfg"
+      - "verification/v1.2-veto-calibration/**"
+  push:
+    branches: [verification/v1.2-veto-calibration]
+    paths:
+      - "prototype/veto_calibration/**"
+      - ".github/workflows/veto-calibration-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile prototype
+        working-directory: prototype/veto_calibration
+        run: python -m compileall -q .
+      - name: Run unit and integration tests
+        working-directory: prototype/veto_calibration
+        run: python -m unittest -v test_veto_calibration.py test_integrated_gateway.py
