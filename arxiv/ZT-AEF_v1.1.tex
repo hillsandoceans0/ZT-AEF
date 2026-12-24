@@ -8,7 +8,7 @@
 \usepackage{booktabs,longtable,array}
 \usepackage{enumitem}
 \usepackage{microtype}
-\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue,pdftitle={ZT-AEF: A Zero-Trust Framework for Governing Consequential AI Execution},pdfauthor={Anirban Chowdhury},pdfsubject={Research proposal on zero-trust authorization for consequential AI execution},pdfkeywords={AI governance, zero trust, authorization, capability security, TLA+, formal methods}}
 \title{ZT-AEF: A Zero-Trust Framework for Governing Consequential AI Execution}
 \author{Anirban Chowdhury\\\small Independent Researcher; AI Developer; Machine Learning Scientist\\\small India}
 \date{Version 1.1 --- 24 December 2026}
@@ -100,7 +100,7 @@ Each term is mandatory:
 \item \textbf{FRESH:} challenge / request freshness and replay controls pass.
 \item \textbf{POLICY:} the requested operation complies with the active policy.
 \item \textbf{AUDIENCE:} the target, recipient, or destination is explicitly authorized.
-\item \textbf{GATEWAY:} the operation is mediated by the designated enforcement point.
+\item \textbf{GATEWAY:} the final execution request is presented to and enforced by the designated policy-enforcement point (PEP); a capability or decision issued elsewhere cannot authorize a gateway bypass.
 \item \textbf{RISK\_OK:} risk checks permit the operation under configured policy.
 \end{itemize}
 Unknown or failed mandatory evidence must not become implicit approval. A risk score cannot compensate for a failed identity, freshness, audience, or enforcement check. The model leaves predicate-specific algorithms and thresholds to a future protocol profile.
@@ -113,13 +113,13 @@ A proposed request lifecycle is:
 \item Issue a fresh challenge.
 \item Submit proof-of-possession and required evidence bound to the challenge and request.
 \item Verify identity, proof, attestation, provenance, freshness, and replay state.
-\item Evaluate policy, audience, and risk.
-\item Issue a short-lived capability scoped to the authorized operation.
-\item Validate the capability and request binding at the gateway immediately before execution.
+\item Evaluate policy, audience, and risk as pre-execution checks; at this stage the request is only a candidate for authorization.
+\item Issue a short-lived, narrowly scoped capability conditional on final validation by the designated gateway.
+\item At the execution boundary, the designated gateway validates the capability and exact request binding, confirms that all mandatory predicates remain valid, and enforces the final allow-or-deny decision immediately before execution. This is where the GATEWAY predicate is satisfied; direct execution that bypasses this point is not authorized.
 \item Monitor lease validity and revocation; deny subsequent actions when authority expires or is revoked.
 \item Record the decision and outcome with privacy-conscious audit metadata.
 \end{enumerate}
-The lifecycle is a design outline, not a complete interoperable protocol. Canonical encoding, cryptographic transcript construction, retry semantics, idempotency, and partial-operation handling remain to be specified.
+The lifecycle is a design outline, not a complete interoperable protocol. In particular, upstream capability issuance is not itself permission to execute: the gateway's final validation and enforcement are part of the authorization rule. Canonical encoding, cryptographic transcript construction, retry semantics, idempotency, and partial-operation handling remain to be specified.
 
 \section{Capability properties}
 The capability should be scoped to the minimum action and resource, bound to an explicit audience, limited in time, bound to the request, revocable, and non-transferable where feasible. It should not grant an agent general-purpose authority. Delegation, attenuation, renewal, emergency override, and multi-party approval are open design areas.
@@ -216,6 +216,9 @@ This work is an initial architecture and formal-design study. It is not a standa
 \textbf{Author:} Anirban Chowdhury
 
 \section{References}
+\small
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
 [1] S. Rose, O. Borchert, S. Mitchell, and S. Connelly, "Zero Trust Architecture," National Institute of Standards and Technology, NIST Special Publication 800-207, Aug. 2020. doi: \href{https://doi.org/10.6028/NIST.SP.800-207}{10.6028/NIST.SP.800-207}.
 
 [2] E. Tabassi, "Artificial Intelligence Risk Management Framework (AI RMF 1.0)," National Institute of Standards and Technology, NIST AI 100-1, Jan. 2023. doi: \href{https://doi.org/10.6028/NIST.AI.100-1}{10.6028/NIST.AI.100-1}.
@@ -241,4 +244,5 @@ This work is an initial architecture and formal-design study. It is not a standa
 
 [12] M. Rajagopalan and V. Rao, "Protecting Context and Prompts: Deterministic Security for Non-Deterministic AI," arXiv:2602.10481, 2026. \href{https://arxiv.org/abs/2602.10481}{https://arxiv.org/abs/2602.10481}.
 
+\normalsize
 \end{document}
