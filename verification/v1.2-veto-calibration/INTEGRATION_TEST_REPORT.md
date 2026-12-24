@@ -1,7 +1,7 @@
 # ZT-AEF Veto Calibration — Integration & Formal Test Report
 
 **Run date:** 25 December 2026  
-**Python:** 30/30 tests passed; bytecode compilation passed.  
+**Python:** 32/32 tests passed; bytecode compilation passed.  
 **TLC:** 17 configurations completed using TLC 2026.12.24.010009.
 
 ## Executive result
@@ -12,7 +12,7 @@ A negative-control counterexample is an intended result, not a failure of the ve
 
 ## Python coverage
 
-### Calibration and evidence layer (17 tests)
+### Calibration and evidence layer (19 tests)
 - Beta lower-quantile reference values.
 - High reliability and all request predicates true.
 - Exhaustive evaluation of all 256 Boolean combinations of the eight request predicates; only all-true passes.
