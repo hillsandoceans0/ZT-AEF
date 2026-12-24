@@ -15,7 +15,7 @@
 \begin{document}
 \maketitle
 \section{ZT-AEF: A Zero-Trust Framework for Governing Consequential AI Execution}
-\noindent \\textbf{Anirban Chowdhury}\\
+\noindent \textbf{Anirban Chowdhury}\\
 Independent Research Proposal Version 1.0 — 24 December 2026
 
 \subsection{Abstract}
@@ -23,7 +23,7 @@ The rapid expansion of AI capabilities raises a governance question that is dist
 
 The paper describes the system model, authorization lifecycle, replay-control design, revocation considerations, and formal abstraction. Native TLC model checking was performed on finite TLA+ models. The atomic shared replay-cache abstraction completed without invariant violation, while split check-then-commit and independent local-cache abstractions produced counterexamples. Two finite session configurations completed; the original three-valued two-nonce/two-flow session configuration did not complete because of state-space growth. These results are limited to the supplied abstract models and do not establish production security. The contribution is a governance architecture and a reproducible formal-design exploration, not a certified standard or deployed security solution.
 
-\\textbf{Keywords:} AI governance; AI safety; zero trust; execution control; authorization; capability security; TLA+; formal methods; model checking.
+\textbf{Keywords:} AI governance; AI safety; zero trust; execution control; authorization; capability security; TLA+; formal methods; model checking.
 
 \subsection{1. Introduction}
 AI governance debates often combine several different questions: what systems may be developed, what knowledge may be explored, what data or infrastructure may be accessed, and what actions may be executed in the world. These questions are related but not identical. A system's ability to reason about an action does not by itself establish that it should be authorized to perform that action.
@@ -61,7 +61,7 @@ The NIST AI Risk Management Framework provides a voluntary, lifecycle-oriented s
 
 Proof-of-possession and replay resistance also have established precedents. IETF RFC 9449 specifies Demonstrating Proof of Possession (DPoP) for sender-constraining OAuth tokens and detecting replay of access and refresh tokens [4]. Importantly, RFC 9449 states that a DPoP proof by itself is not an authentication or access-control mechanism. ZT-AEF similarly treats proof-of-possession as one mandatory predicate rather than as sufficient authorization. RFC 9700 documents current OAuth 2.0 security best practices and updates the associated threat model [5]. These standards provide relevant protocol-level mechanisms, but they do not by themselves specify the complete AI-action governance model proposed here.
 
-The formal specifications use the Temporal Logic of Actions (TLA+) and the TLC model checker. Lamport's \\emph{Specifying Systems} provides the foundational treatment of TLA+ and its use in specifying and checking concurrent and distributed systems [6]. The present models are deliberately finite abstractions; their checked properties must be interpreted only within the supplied specifications and configurations.
+The formal specifications use the Temporal Logic of Actions (TLA+) and the TLC model checker. Lamport's \emph{Specifying Systems} provides the foundational treatment of TLA+ and its use in specifying and checking concurrent and distributed systems [6]. The present models are deliberately finite abstractions; their checked properties must be interpreted only within the supplied specifications and configurations.
 
 The intended contribution is therefore not a claim to have invented the component security mechanisms. It is a proposed composition and governance framing: bind an AI-initiated operation to identity, proof, attestation, freshness, policy, audience, enforcement boundary, and risk approval, then grant only a short-lived and narrowly scoped capability. The extent to which this composition is novel or superior to particular existing systems remains a question for a fuller comparative study and independent review.
 
@@ -69,33 +69,33 @@ The intended contribution is therefore not a claim to have invented the componen
 The logical actors are:
 
 \begin{itemize}
-\item \\textbf{Principal / AI agent:} initiates a request.
-\item \\textbf{Identity authority:} establishes principal identity and credential status.
-\item \\textbf{Credential holder:} proves control of a credential.
-\item \\textbf{Attestation verifier:} checks evidence and provenance where required.
-\item \\textbf{Policy decision point:} evaluates action, resource, audience, context, and policy.
-\item \\textbf{Capability issuer:} issues constrained authorization after successful checks.
-\item \\textbf{Policy enforcement point / gateway:} validates and mediates execution.
-\item \\textbf{External resource:} service, account, recipient, device, or system affected.
-\item \\textbf{Audit service:} records decision and execution metadata with data minimization.
+\item \textbf{Principal / AI agent:} initiates a request.
+\item \textbf{Identity authority:} establishes principal identity and credential status.
+\item \textbf{Credential holder:} proves control of a credential.
+\item \textbf{Attestation verifier:} checks evidence and provenance where required.
+\item \textbf{Policy decision point:} evaluates action, resource, audience, context, and policy.
+\item \textbf{Capability issuer:} issues constrained authorization after successful checks.
+\item \textbf{Policy enforcement point / gateway:} validates and mediates execution.
+\item \textbf{External resource:} service, account, recipient, device, or system affected.
+\item \textbf{Audit service:} records decision and execution metadata with data minimization.
 \end{itemize}
 A deployment may consolidate roles, but must document the resulting trust assumptions. Internal components are not automatically trusted merely because they are within one organization or application.
 
 \subsection{4. Authorization model}
 For a requested action x:
 
-\noindent \\textbf{ALLOW(x) = ID ∧ POP ∧ ATT ∧ FRESH ∧ POLICY ∧ AUDIENCE ∧ GATEWAY ∧ RISK_OK}\\
+\noindent \textbf{ALLOW(x) = ID ∧ POP ∧ ATT ∧ FRESH ∧ POLICY ∧ AUDIENCE ∧ GATEWAY ∧ RISK_OK}\\
 Each term is mandatory:
 
 \begin{itemize}
-\item \\textbf{ID:} the requesting principal is identified.
-\item \\textbf{POP:} proof binds the request to control of the relevant credential.
-\item \\textbf{ATT:} required attestation evidence and provenance are accepted.
-\item \\textbf{FRESH:} challenge / request freshness and replay controls pass.
-\item \\textbf{POLICY:} the requested operation complies with the active policy.
-\item \\textbf{AUDIENCE:} the target, recipient, or destination is explicitly authorized.
-\item \\textbf{GATEWAY:} the operation is mediated by the designated enforcement point.
-\item \\textbf{RISK_OK:} risk checks permit the operation under configured policy.
+\item \textbf{ID:} the requesting principal is identified.
+\item \textbf{POP:} proof binds the request to control of the relevant credential.
+\item \textbf{ATT:} required attestation evidence and provenance are accepted.
+\item \textbf{FRESH:} challenge / request freshness and replay controls pass.
+\item \textbf{POLICY:} the requested operation complies with the active policy.
+\item \textbf{AUDIENCE:} the target, recipient, or destination is explicitly authorized.
+\item \textbf{GATEWAY:} the operation is mediated by the designated enforcement point.
+\item \textbf{RISK_OK:} risk checks permit the operation under configured policy.
 \end{itemize}
 Unknown or failed mandatory evidence must not become implicit approval. A risk score cannot compensate for a failed identity, freshness, audience, or enforcement check. The model leaves predicate-specific algorithms and thresholds to a future protocol profile.
 
@@ -194,19 +194,19 @@ ZT-AEF proposes a zero-trust authorization boundary for consequential AI executi
 
 The framework is a research proposal and formal-design exploration, not a certified standard or production security guarantee. Its intended contribution is to advance a practical governance distinction: restrict dangerous usage and consequential execution authority without unnecessarily restricting legitimate innovation and research.
 
-\\textbf{Author:} Anirban Chowdhury
+\textbf{Author:} Anirban Chowdhury
 
 \subsection{References}
-[1] S. Rose, O. Borchert, S. Mitchell, and S. Connelly, "Zero Trust Architecture," National Institute of Standards and Technology, NIST Special Publication 800-207, Aug. 2020. doi: \\href{https://doi.org/10.6028/NIST.SP.800-207}{10.6028/NIST.SP.800-207}.
+[1] S. Rose, O. Borchert, S. Mitchell, and S. Connelly, "Zero Trust Architecture," National Institute of Standards and Technology, NIST Special Publication 800-207, Aug. 2020. doi: \href{https://doi.org/10.6028/NIST.SP.800-207}{10.6028/NIST.SP.800-207}.
 
-[2] E. Tabassi, "Artificial Intelligence Risk Management Framework (AI RMF 1.0)," National Institute of Standards and Technology, NIST AI 100-1, Jan. 2023. doi: \\href{https://doi.org/10.6028/NIST.AI.100-1}{10.6028/NIST.AI.100-1}.
+[2] E. Tabassi, "Artificial Intelligence Risk Management Framework (AI RMF 1.0)," National Institute of Standards and Technology, NIST AI 100-1, Jan. 2023. doi: \href{https://doi.org/10.6028/NIST.AI.100-1}{10.6028/NIST.AI.100-1}.
 
-[3] C. Autio, R. Schwartz, J. Dunietz, S. Jain, M. Stanley, E. Tabassi, P. Hall, and K. Roberts, "Artificial Intelligence Risk Management Framework: Generative Artificial Intelligence Profile," National Institute of Standards and Technology, NIST AI 600-1, July 2024. doi: \\href{https://doi.org/10.6028/NIST.AI.600-1}{10.6028/NIST.AI.600-1}.
+[3] C. Autio, R. Schwartz, J. Dunietz, S. Jain, M. Stanley, E. Tabassi, P. Hall, and K. Roberts, "Artificial Intelligence Risk Management Framework: Generative Artificial Intelligence Profile," National Institute of Standards and Technology, NIST AI 600-1, July 2024. doi: \href{https://doi.org/10.6028/NIST.AI.600-1}{10.6028/NIST.AI.600-1}.
 
-[4] D. Fett, B. Campbell, J. Bradley, T. Lodderstedt, M. Jones, and D. Waite, "OAuth 2.0 Demonstrating Proof of Possession (DPoP)," IETF RFC 9449, Sept. 2023. doi: \\href{https://doi.org/10.17487/RFC9449}{10.17487/RFC9449}.
+[4] D. Fett, B. Campbell, J. Bradley, T. Lodderstedt, M. Jones, and D. Waite, "OAuth 2.0 Demonstrating Proof of Possession (DPoP)," IETF RFC 9449, Sept. 2023. doi: \href{https://doi.org/10.17487/RFC9449}{10.17487/RFC9449}.
 
-[5] T. Lodderstedt, J. Bradley, A. Labunets, and D. Fett, "Best Current Practice for OAuth 2.0 Security," IETF RFC 9700, Jan. 2025. doi: \\href{https://doi.org/10.17487/RFC9700}{10.17487/RFC9700}.
+[5] T. Lodderstedt, J. Bradley, A. Labunets, and D. Fett, "Best Current Practice for OAuth 2.0 Security," IETF RFC 9700, Jan. 2025. doi: \href{https://doi.org/10.17487/RFC9700}{10.17487/RFC9700}.
 
-[6] L. Lamport, \\emph{Specifying Systems: The TLA+ Language and Tools for Hardware and Software Engineers}. Addison-Wesley, 2002. ISBN 0-321-14306-X. Available at: https://lamport.org/tla/book.html.
+[6] L. Lamport, \emph{Specifying Systems: The TLA+ Language and Tools for Hardware and Software Engineers}. Addison-Wesley, 2002. ISBN 0-321-14306-X. Available at: https://lamport.org/tla/book.html.
 
 \end{document}
