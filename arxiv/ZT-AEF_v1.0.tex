@@ -139,7 +139,16 @@ The specifications were checked with native TLA+ TLC model checking. The recorde
 \small
 \setlength{\tabcolsep}{3pt}
 \begin{longtable}{p{0.37\linewidth}p{0.27\linewidth}rr}
+\toprule
 Model / configuration & TLC result & States generated & Distinct states \\
+\midrule
+\endfirsthead
+\toprule
+Model / configuration & TLC result & States generated & Distinct states \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
 Replay atomic shared & PASS & 9 & 4 \\
 Replay split check/commit & Expected counterexample & 34 & 22 \\
 Replay independent local caches & Expected counterexample & 6 & 6 \\
