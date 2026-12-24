@@ -42,6 +42,13 @@ jobs:
             git push
           fi
 
+      - name: Attach manuscript PDF to v2.1.2 release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v2.1.2 docs/ZT-AEF_Research_Paper_v1.0.pdf --clobber
+
       - name: Upload compiled PDF as workflow artifact
         uses: actions/upload-artifact@v4
         with:
