@@ -1,0 +1,19 @@
+{
+  "title": "ZT-AEF v2.1.2 Native TLC Verification",
+  "tlc_version": "2026.12.24.010009",
+  "jar_sha256": "146093074e502bcb04763af8c32bb70d29f7ce7bc1a0f1107b139725385dcf89",
+  "runs": [
+    {"name":"ZTReplay_atomic","config":"ZTReplay_atomic.cfg","status":"PASS","states_generated":9,"distinct_states":4,"queue_remaining":0,"interpretation":"Atomic shared insert-if-absent preserves ProofAcceptedAtMostOnce."},
+    {"name":"ZTReplay_split","config":"ZTReplay_split.cfg","status":"EXPECTED_COUNTEREXAMPLE","states_generated":34,"distinct_states":22,"queue_remaining":7,"interpretation":"TLC finds the split check/commit race; same proof accepted twice."},
+    {"name":"ZTReplay_local","config":"ZTReplay_local.cfg","status":"EXPECTED_COUNTEREXAMPLE","states_generated":6,"distinct_states":6,"queue_remaining":3,"interpretation":"TLC finds duplicate acceptance across per-replica local caches."},
+    {"name":"ZTSession_small","config":"ZTSession_small.cfg","status":"PASS","model":"original three-valued ZTSession.tla","constants":{"Nonces":["n1"],"Flows":["f1"]},"states_generated":237733,"distinct_states":79342,"queue_remaining":0,"interpretation":"Configured invariants and temporal properties pass for one nonce and one flow."},
+    {"name":"ZTSession_TLC","config":"ZTSession_TLC.cfg","status":"PASS","model":"ZTSession_TLC.tla","constants":{"Nonces":["n1","n2"],"Flows":["f1","f2"]},"states_generated":113956,"distinct_states":38130,"queue_remaining":0,"interpretation":"Two nonces/two flows with F and U collapsed into NOT_T; equivalent for guards testing only equality to T."},
+    {"name":"ZTSession_original_2x2_three_valued","status":"INCOMPLETE_RESOURCE_LIMIT","interpretation":"Attempted with original three-valued evidence and two nonces/two flows; stopped after sustained state-space growth. No PASS claim."}
+  ],
+  "limitations": [
+    "Native TLC results establish properties only of the supplied finite abstract models and configurations.",
+    "The original two-nonce/two-flow/three-valued session model did not complete.",
+    "The quotient model collapses F and U because all authorization guards test only equality to T; the original three-valued model was separately checked at one nonce and one flow.",
+    "No cryptographic primitive, real network, cache eviction/failover/partition, wall-clock revocation bound, deployed implementation, or hardware attestation was verified."
+  ]
+}
