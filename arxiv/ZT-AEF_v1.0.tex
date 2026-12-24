@@ -136,7 +136,9 @@ The model is untimed and considers one session at a time. Its fairness assumptio
 \section{Formal verification method and results}
 The specifications were checked with native TLA+ TLC model checking. The recorded tool version is 2026.12.24.010009. The repository release includes the models, configurations, logs, manifest, and report.
 
-\begin{longtable}{p{0.43\linewidth}p{0.29\linewidth}rr}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{p{0.37\linewidth}p{0.27\linewidth}rr}
 Model / configuration & TLC result & States generated & Distinct states \\
 Replay atomic shared & PASS & 9 & 4 \\
 Replay split check/commit & Expected counterexample & 34 & 22 \\
@@ -145,7 +147,9 @@ Original three-valued session, 1 nonce / 1 flow & PASS & 237,733 & 79,342 \\
 Quotient session, 2 nonces / 2 flows & PASS & 113,956 & 38,130 \\
 Original three-valued session, 2 nonces / 2 flows & Incomplete & --- & --- \\
 \end{longtable}
-The session quotient groups evidence values F and U into NOT_T because the current model's authorization guards test only whether a value equals T. This preserves the guard outcomes of the specified model. The original three-valued model was separately checked in the smaller one-nonce/one-flow configuration. The full original three-valued two-nonce/two-flow configuration was attempted but stopped due to state-space growth; it is not a passing result.
+\normalsize
+\setlength{\tabcolsep}{6pt}
+The session quotient groups evidence values F and U into \texttt{NOT\_T} because the current model's authorization guards test only whether a value equals T. This preserves the guard outcomes of the specified model. The original three-valued model was separately checked in the smaller one-nonce/one-flow configuration. The full original three-valued two-nonce/two-flow configuration was attempted but stopped due to state-space growth; it is not a passing result.
 
 The replay counterexamples are expected negative findings. They demonstrate invariant violations in the modeled split and local-cache designs.
 
