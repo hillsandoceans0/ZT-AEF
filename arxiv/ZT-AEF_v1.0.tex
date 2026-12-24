@@ -16,10 +16,10 @@
 \maketitle
 \section{ZT-AEF: A Zero-Trust Framework for Governing Consequential AI Execution}
 \noindent \textbf{Anirban Chowdhury}\\
-Independent Research Proposal Version 1.0 — 24 December 2026
+Independent Research Proposal Version 1.0 --- 24 December 2026
 
 \subsection{Abstract}
-The rapid expansion of AI capabilities raises a governance question that is distinct from model capability: under what conditions should an AI system be authorized to perform consequential actions in external environments? This paper presents the Zero-Trust AI Execution Framework (ZT-AEF), a proposed architecture that separates cognition and legitimate research from execution authority. ZT-AEF places a conjunctive authorization boundary around consequential operations. The decision requires established identity (ID), proof-of-possession (POP), valid attestation (ATT), freshness (FRESH), policy compliance (POLICY), explicit audience authorization (AUDIENCE), passage through a policy-enforcement gateway (GATEWAY), and risk approval (RISK_OK). Successful authorization yields a short-lived, scoped, revocable capability rather than broad standing permission.
+The rapid expansion of AI capabilities raises a governance question that is distinct from model capability: under what conditions should an AI system be authorized to perform consequential actions in external environments? This paper presents the Zero-Trust AI Execution Framework (ZT-AEF), a proposed architecture that separates cognition and legitimate research from execution authority. ZT-AEF places a conjunctive authorization boundary around consequential operations. The decision requires established identity (ID), proof-of-possession (POP), valid attestation (ATT), freshness (FRESH), policy compliance (POLICY), explicit audience authorization (AUDIENCE), passage through a policy-enforcement gateway (GATEWAY), and risk approval (RISK\_OK). Successful authorization yields a short-lived, scoped, revocable capability rather than broad standing permission.
 
 The paper describes the system model, authorization lifecycle, replay-control design, revocation considerations, and formal abstraction. Native TLC model checking was performed on finite TLA+ models. The atomic shared replay-cache abstraction completed without invariant violation, while split check-then-commit and independent local-cache abstractions produced counterexamples. Two finite session configurations completed; the original three-valued two-nonce/two-flow session configuration did not complete because of state-space growth. These results are limited to the supplied abstract models and do not establish production security. The contribution is a governance architecture and a reproducible formal-design exploration, not a certified standard or deployed security solution.
 
@@ -84,7 +84,7 @@ A deployment may consolidate roles, but must document the resulting trust assump
 \subsection{4. Authorization model}
 For a requested action x:
 
-\noindent \textbf{ALLOW(x) = ID ∧ POP ∧ ATT ∧ FRESH ∧ POLICY ∧ AUDIENCE ∧ GATEWAY ∧ RISK_OK}\\
+\noindent \textbf{ALLOW(x) = ID $\land$ POP $\land$ ATT $\land$ FRESH $\land$ POLICY $\land$ AUDIENCE $\land$ GATEWAY $\land$ RISK\_OK}\\
 Each term is mandatory:
 
 \begin{itemize}
@@ -95,7 +95,7 @@ Each term is mandatory:
 \item \textbf{POLICY:} the requested operation complies with the active policy.
 \item \textbf{AUDIENCE:} the target, recipient, or destination is explicitly authorized.
 \item \textbf{GATEWAY:} the operation is mediated by the designated enforcement point.
-\item \textbf{RISK_OK:} risk checks permit the operation under configured policy.
+\item \textbf{RISK\_OK:} risk checks permit the operation under configured policy.
 \end{itemize}
 Unknown or failed mandatory evidence must not become implicit approval. A risk score cannot compensate for a failed identity, freshness, audience, or enforcement check. The model leaves predicate-specific algorithms and thresholds to a future protocol profile.
 
@@ -145,7 +145,7 @@ Replay split check/commit & Expected counterexample & 34 & 22 \\
 Replay independent local caches & Expected counterexample & 6 & 6 \\
 Original three-valued session, 1 nonce / 1 flow & PASS & 237,733 & 79,342 \\
 Quotient session, 2 nonces / 2 flows & PASS & 113,956 & 38,130 \\
-Original three-valued session, 2 nonces / 2 flows & Incomplete & — & — \\
+Original three-valued session, 2 nonces / 2 flows & Incomplete & --- & --- \\
 \end{longtable}
 The session quotient groups evidence values F and U into NOT_T because the current model's authorization guards test only whether a value equals T. This preserves the guard outcomes of the specified model. The original three-valued model was separately checked in the smaller one-nonce/one-flow configuration. The full original three-valued two-nonce/two-flow configuration was attempted but stopped due to state-space growth; it is not a passing result.
 
