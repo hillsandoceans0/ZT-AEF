@@ -123,4 +123,15 @@ class VetoCalibrationTests(unittest.TestCase):
         with self.assertRaises(ValueError): VetoCalibration(float("nan"),86400)
         with self.assertRaises(ValueError): VetoCalibration(.9,float("inf"))
 
+    def test_naive_evaluation_clock_rejected(self):
+        v=self.seeded()
+        with self.assertRaises(ValueError):
+            v.evaluate({p:True for p in PREDICATES}, datetime(2026,12,25,12,0))
+
+    def test_non_finite_beta_quantile_inputs_rejected(self):
+        from veto_calibration import beta_quantile, regularized_beta
+        with self.assertRaises(ValueError): beta_quantile(float("nan"),1,1)
+        with self.assertRaises(ValueError): beta_quantile(.05,float("inf"),1)
+        with self.assertRaises(ValueError): regularized_beta(.5,1,float("inf"))
+
 if __name__ == "__main__": unittest.main(verbosity=2)
