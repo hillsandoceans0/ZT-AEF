@@ -11,18 +11,38 @@ on:
       - ".github/workflows/latex.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   compile:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
       - name: Compile manuscript
         uses: xu-cheng/latex-action@v3
         with:
           root_file: arxiv/ZT-AEF_v1.0.tex
           latexmk_use_xelatex: false
-      - name: Upload compiled PDF
+
+      - name: Publish compiled PDF to docs
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p docs
+          cp ZT-AEF_v1.0.pdf docs/ZT-AEF_Research_Paper_v1.0.pdf
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/ZT-AEF_Research_Paper_v1.0.pdf
+          if git diff --cached --quiet; then
+            echo "The published PDF is already up to date."
+          else
+            git commit -m "Publish compiled ZT-AEF research paper v1.0"
+            git push
+          fi
+
+      - name: Upload compiled PDF as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: ZT-AEF-arxiv-manuscript
