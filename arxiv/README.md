@@ -1,20 +1,22 @@
 # arXiv source package
 
-This directory contains the editable source materials for preparing an arXiv submission.
+This folder contains the editable files for preparing a submission of the ZT-AEF paper.
 
-- `ZT-AEF_v1.0.tex` — LaTeX manuscript source.
-- `references.bib` — BibTeX records for the cited standards and foundational text.
-- `SUBMISSION_METADATA.md` — draft title, abstract, categories, and keywords.
+- `ZT-AEF_v1.0.tex` is the LaTeX manuscript.
+- `references.bib` contains BibTeX entries for the cited standards and background material.
+- `SUBMISSION_METADATA.md` contains the current title, abstract, suggested categories, and keywords.
 
-## Before submission
+## Before submitting
 
-1. Compare the LaTeX source line-by-line with `../docs/ZT-AEF_Research_Paper_v1.0.md`.
-2. Compile the TeX source in a clean TeX Live environment and resolve all warnings and errors.
-3. Confirm the bibliography records and every citation against the publisher / standards body.
-4. Ensure the PDF, source, abstract, author metadata, and GitHub release all describe the same manuscript version.
-5. Obtain independent technical and editorial review.
-6. The author must review and approve the final arXiv upload and select the applicable license.
+The source package is a starting point, not a submission-ready guarantee. Before uploading it to arXiv:
 
-The current manuscript reports finite abstract-model TLC results only. It does not claim production security, certification, or peer review. The original three-valued two-nonce/two-flow session model did not complete and must not be represented as a passing run.
+1. Compare the LaTeX manuscript with the research paper in `../docs/` and resolve any differences.
+2. Compile it in a clean TeX Live environment. Check the PDF visually, not just for successful compilation.
+3. Verify every reference against the original standards body, publisher, or author source.
+4. Make sure the title, abstract, author details, version number, and claims match across the PDF, source, repository, and release.
+5. Ask someone with relevant security and formal-methods experience to review the technical content.
+6. Review the final PDF and source yourself, then choose the arXiv license and submit under your own account.
 
-The `.bib` file is a reusable bibliography source. The manuscript currently prints its references as a numbered section; it does not yet invoke BibTeX. If switching to BibTeX, update citations and compile the complete bibliography before submission.
+The verification results in this paper concern the finite abstract models and configurations listed in the manuscript. In particular, the original three-valued session model with two nonces and two flows did not complete. It must not be described as a passing verification run.
+
+The manuscript currently prints its references directly as a numbered list. The `.bib` file is included as a reusable bibliography source, but is not yet called by BibTeX in the current TeX file. If you decide to switch to BibTeX, update the citation commands and compile the bibliography as part of that change.
