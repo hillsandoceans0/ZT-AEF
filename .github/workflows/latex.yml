@@ -28,14 +28,14 @@ jobs:
       - name: Compile manuscript
         uses: xu-cheng/latex-action@v3
         with:
-          root_file: arxiv/ZT-AEF_v1.0.tex
+          root_file: arxiv/ZT-AEF_v1.1.tex
           latexmk_use_xelatex: false
 
       - name: Publish compiled PDF to docs
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           mkdir -p docs
-          cp ZT-AEF_v1.0.pdf docs/ZT-AEF_Research_Paper_v1.1.pdf
+          cp ZT-AEF_v1.1.pdf docs/ZT-AEF_Research_Paper_v1.1.pdf
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/ZT-AEF_Research_Paper_v1.1.pdf
@@ -50,4 +50,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ZT-AEF-arxiv-manuscript
-          path: ZT-AEF_v1.0.pdf
+          path: ZT-AEF_v1.1.pdf
