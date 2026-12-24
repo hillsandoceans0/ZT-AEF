@@ -46,8 +46,18 @@ jobs:
             git push
           fi
 
-      - name: Upload compiled PDF as workflow artifact
+      - name: Assemble arXiv source package
+        run: |
+          mkdir -p package
+          cp arxiv/ZT-AEF_v1.1.tex package/
+          cp arxiv/references.bib package/
+          cp arxiv/README.md package/
+          (cd package && zip -9 ../ZT-AEF_arxiv_source_v1.1.zip ZT-AEF_v1.1.tex references.bib README.md)
+
+      - name: Upload PDF and source package
         uses: actions/upload-artifact@v4
         with:
-          name: ZT-AEF-arxiv-manuscript
-          path: ZT-AEF_v1.1.pdf
+          name: ZT-AEF-arxiv-submission-files-v1.1
+          path: |
+            ZT-AEF_v1.1.pdf
+            ZT-AEF_arxiv_source_v1.1.zip
