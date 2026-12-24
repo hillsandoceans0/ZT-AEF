@@ -44,8 +44,10 @@ def _betacf(a: float, b: float, x: float) -> float:
 
 
 def regularized_beta(x: float, a: float, b: float) -> float:
-    if not (a > 0 and b > 0):
-        raise ValueError("Beta parameters must be positive")
+    if not (isfinite(a) and isfinite(b) and a > 0 and b > 0):
+        raise ValueError("Beta parameters must be finite and positive")
+    if not isfinite(x):
+        raise ValueError("x must be finite")
     if x <= 0: return 0.0
     if x >= 1: return 1.0
     from math import log1p
@@ -56,7 +58,10 @@ def regularized_beta(x: float, a: float, b: float) -> float:
 
 
 def beta_quantile(p: float, a: float, b: float) -> float:
-    if not 0 < p < 1: raise ValueError("p must be strictly between 0 and 1")
+    if not isfinite(p) or not 0 < p < 1:
+        raise ValueError("p must be finite and strictly between 0 and 1")
+    if not (isfinite(a) and isfinite(b) and a > 0 and b > 0):
+        raise ValueError("Beta parameters must be finite and positive")
     lo, hi = 0.0, 1.0
     for _ in range(100):
         mid = (lo+hi)/2
@@ -136,7 +141,13 @@ class VetoCalibration:
         control.evidence[evidence.event_id] = evidence
         self.seen_event_ids.add(evidence.event_id)
 
+    @staticmethod
+    def _validate_now(now: datetime) -> None:
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now must be a timezone-aware datetime")
+
     def reliability(self, control: str, now: datetime) -> Tuple[float, bool, str]:
+        self._validate_now(now)
         if control not in self.controls: return 0.0, False, "unknown_control"
         observations = list(self.controls[control].evidence.values())
         if not observations: return 0.0, False, "no_evidence"
@@ -152,6 +163,9 @@ class VetoCalibration:
 
     def effective_posterior(self, control: str, now: datetime) -> Tuple[float, float]:
         """Beta parameters from fresh evidence only; prior retained."""
+        self._validate_now(now)
+        if control not in self.controls:
+            raise KeyError(control)
         c = self.controls[control]
         fresh = [e for e in c.evidence.values()
                  if e.observed_at <= now and
@@ -160,6 +174,9 @@ class VetoCalibration:
                 c.beta_prior + sum(not e.success for e in fresh))
 
     def evaluate(self, request_evidence: Dict[str, bool], now: datetime) -> dict:
+        self._validate_now(now)
+        if not isinstance(request_evidence, dict):
+            raise ValueError("request_evidence must be a dictionary")
         missing = [p for p in PREDICATES if p not in request_evidence]
         failed = [p for p in PREDICATES if request_evidence.get(p) is not True]
         reliability = {}
