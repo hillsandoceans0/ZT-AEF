@@ -90,3 +90,16 @@ Technical criticism, counterexamples, alternative designs, and reproducible expe
 ## Author
 
 **Anirban Chowdhury**
+
+
+## Research manuscript and submission source
+
+- [Research manuscript (Markdown)](docs/ZT-AEF_Research_Paper_v1.0.md)
+- [Research manuscript (PDF)](docs/ZT-AEF_Research_Paper_v1.0.pdf)
+- [Technical specification v2.1.2](docs/ZT-AEF_Technical_Specification_v2.1.2.md)
+- [LaTeX manuscript source](arxiv/ZT-AEF_v1.0.tex)
+- [BibTeX references](arxiv/references.bib)
+- [Draft arXiv metadata](arxiv/SUBMISSION_METADATA.md)
+- [arXiv source package notes](arxiv/README.md)
+
+The LaTeX source is a preparation draft and must be compiled and checked against the Markdown manuscript before submission. The `.bib` file is provided as reusable metadata; the current manuscript prints its numbered references directly. Independent review and author approval remain required. The formal results are limited to the finite abstract models and configurations documented in the verification materials.
