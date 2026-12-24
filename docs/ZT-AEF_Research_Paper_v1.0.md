@@ -6,19 +6,19 @@ Version 1.0 — 24 December 2026
 
 ## Abstract
 
-The rapid expansion of AI capabilities raises a governance question that is distinct from model capability: under what conditions should an AI system be authorized to perform consequential actions in external environments? This paper presents the Zero-Trust AI Execution Framework (ZT-AEF), a proposed architecture that separates cognition and legitimate research from execution authority. ZT-AEF places a conjunctive authorization boundary around consequential operations. The decision requires established identity (ID), proof-of-possession (POP), valid attestation (ATT), freshness (FRESH), policy compliance (POLICY), explicit audience authorization (AUDIENCE), passage through a policy-enforcement gateway (GATEWAY), and risk approval (RISK_OK). Successful authorization yields a short-lived, scoped, revocable capability rather than broad standing permission.
+The growing capabilities of AI systems make one governance question increasingly practical: when should an AI system be allowed to do something consequential outside its own computational environment? This paper introduces the Zero-Trust AI Execution Framework (ZT-AEF), a proposed way to separate a system's ability to reason, learn, and support research from the authority to take external action. Under ZT-AEF, an operation is allowed only when eight conditions are satisfied: the principal is identified (ID), control of the relevant credential is demonstrated (POP), required attestation is accepted (ATT), the request is fresh (FRESH), policy permits the operation (POLICY), the intended audience or destination is authorized (AUDIENCE), execution passes through the designated gateway (GATEWAY), and the configured risk checks approve it (RISK_OK). Approval grants a short-lived capability limited to the action and scope in question, rather than open-ended permission.
 
-The paper describes the system model, authorization lifecycle, replay-control design, revocation considerations, and formal abstraction. Native TLC model checking was performed on finite TLA+ models. The atomic shared replay-cache abstraction completed without invariant violation, while split check-then-commit and independent local-cache abstractions produced counterexamples. Two finite session configurations completed; the original three-valued two-nonce/two-flow session configuration did not complete because of state-space growth. These results are limited to the supplied abstract models and do not establish production security. The contribution is a governance architecture and a reproducible formal-design exploration, not a certified standard or deployed security solution.
+The paper sets out the actors, authorization lifecycle, capability properties, replay-control design, and formal models used to explore selected safety properties. We checked finite TLA+ specifications with the native TLC model checker. The atomic shared replay-cache model completed without an invariant violation. By contrast, the split check-then-commit and independent local-cache models produced counterexamples showing how duplicate acceptance can occur. Two finite session configurations completed; the original three-valued, two-nonce/two-flow configuration did not complete because its state space grew beyond the practical run. These findings apply only to the models and configurations described here. They do not establish the security of a deployed system. ZT-AEF is presented as a governance architecture and a reproducible formal-design study, not as a certified standard or production-ready solution.
 
 **Keywords:** AI governance; AI safety; zero trust; execution control; authorization; capability security; TLA+; formal methods; model checking.
 
 ## 1. Introduction
 
-AI governance debates often combine several different questions: what systems may be developed, what knowledge may be explored, what data or infrastructure may be accessed, and what actions may be executed in the world. These questions are related but not identical. A system's ability to reason about an action does not by itself establish that it should be authorized to perform that action.
+Public discussion about AI governance can make several different questions sound like one: what kinds of systems should be built, what research should be possible, what resources a system may access, and what it should be allowed to do in the outside world. They overlap, but they are not interchangeable. Being able to plan an action is not the same as having permission to carry it out.
 
-ZT-AEF proposes a narrower technical focus: govern the authority to perform consequential external operations. The framework's guiding proposition is, “Restrict dangerous usage, not legitimate innovation and research.” This is not a claim that research is inherently harmless. Research environments may involve sensitive data, dangerous capabilities, or access to external systems and can require proportionate safeguards. The distinction is that broad limits on AI development should not be the only or default mechanism for controlling external execution.
+ZT-AEF focuses on a specific part of that problem: the authority to carry out consequential operations beyond the system itself. Its guiding proposition is: “Restrict dangerous usage, not legitimate innovation and research.” That distinction should not be mistaken for a claim that every research activity is harmless. Research can involve sensitive information, powerful capabilities, or access to live systems, and those risks still call for appropriate safeguards. The argument here is more limited: restricting development broadly should not be the only, or automatic, response to the risks created when an AI system can act externally.
 
-The framework's companion principle is “Freedom to think. Accountability to act.” It aims to make action authority explicit, bounded, auditable, and revocable.
+The companion principle is: “Freedom to think. Accountability to act.” In practical terms, permission to act should be explicit, limited to a defined purpose, open to audit, and capable of being withdrawn.
 
 ### 1.1 Research questions
 
@@ -156,11 +156,11 @@ The model's abstraction omits important implementation details. Therefore, the r
 
 ## 11. Discussion
 
-ZT-AEF's central governance idea is to separate permission to develop and reason from permission to act externally. In practical terms, an agent may be able to formulate a plan without holding a capability to execute it. When execution is requested, the action must be explicitly authorized for its target and context, pass through an enforcement boundary, and remain within a bounded capability.
+The distinction at the heart of ZT-AEF is simple, although implementing it well is not: an AI system may be able to work through a plan without automatically receiving the authority to carry it out. When it requests an external action, the request should be evaluated in context—what is being done, to which resource, for which audience, under which policy—and should pass through an enforcement point before execution.
 
-This approach may help focus controls on consequential use while preserving space for legitimate research and innovation. It does not eliminate the need for domain-specific safeguards, human oversight, legal requirements, or restrictions on dangerous access. The right control depends on the potential consequences and environment.
+This is intended to focus controls on consequential use without treating all AI development as though it carried the same risk. It is not a substitute for human oversight, legal obligations, or safeguards tailored to particular domains. Nor does it settle which activities should be restricted. Those decisions depend on the capabilities involved, the environment, and the likely consequences.
 
-The framework also shifts attention from agent identity alone to action-specific authorization. A trusted agent should not automatically be allowed to perform every action, against every resource, for every audience, indefinitely.
+It also means that trust in an agent's identity is not a blank cheque. A known and otherwise trusted agent should not, on that basis alone, be able to perform any action, against any resource, for any recipient, whenever it chooses.
 
 ## 12. Future work
 
@@ -178,9 +178,9 @@ The next research stage should:
 
 ## 13. Conclusion
 
-ZT-AEF proposes a zero-trust authorization boundary for consequential AI execution. Its core rule is that authority should be explicit, action-specific, audience-bound, scoped, short-lived, and revocable. The finite TLC results illustrate both a replay-control design that satisfies the modeled at-most-once invariant and alternative designs that admit counterexamples. They also expose the limits of finite state-space exploration and the importance of transparent reporting.
+ZT-AEF sets out a proposed way to govern consequential AI actions: make authority explicit, tie it to a particular action and audience, keep it narrowly scoped and short-lived, and provide a way to revoke it. The TLC experiments offer a small but concrete illustration of why the details matter. In the replay model, atomic shared acceptance preserved the stated at-most-once property, while two alternative designs produced counterexamples. The session runs also show why the size and limits of a model need to be reported alongside a passing result.
 
-The framework is a research proposal and formal-design exploration, not a certified standard or production security guarantee. Its intended contribution is to advance a practical governance distinction: restrict dangerous usage and consequential execution authority without unnecessarily restricting legitimate innovation and research.
+This work is an initial architecture and formal-design study. It is not a standard, a certification, or evidence that a deployed system is secure. The hope is that it gives researchers and practitioners a useful basis for examining a particular governance choice: how to restrict dangerous external use while leaving room for legitimate AI research and innovation.
 
 **Author:** Anirban Chowdhury
 
