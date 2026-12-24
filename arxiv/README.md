@@ -2,13 +2,13 @@
 
 This folder contains the editable files for preparing a submission of the ZT-AEF paper.
 
-- `ZT-AEF_v1.0.tex` is the LaTeX manuscript.
+- `ZT-AEF_v1.1.tex` is the LaTeX manuscript.
 - `references.bib` contains BibTeX entries for the cited standards and background material.
 - `SUBMISSION_METADATA.md` contains the current title, abstract, suggested categories, and keywords.
 
 ## Before submitting
 
-The source package is a starting point, not a submission-ready guarantee. Before uploading it to arXiv:
+The source package is a preparation package, not a submission-ready guarantee. Before uploading it to arXiv:
 
 1. Compare the LaTeX manuscript with the research paper in `../docs/` and resolve any differences.
 2. Compile it in a clean TeX Live environment. Check the PDF visually, not just for successful compilation.
