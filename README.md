@@ -55,6 +55,15 @@ The full original three-valued two-nonce/two-flow session state space was attemp
 
 These results are bounded/model-specific checks. They do not prove the security of a production implementation, cryptographic primitives, key management, hardware attestation, distributed cache failover/partition behavior, physical clock bounds, or real-world policy correctness. The models do not replace implementation testing, adversarial review, or independent security assessment.
 
+## Publication documents
+
+- [Technical specification v2.1.2](docs/ZT-AEF_Technical_Specification_v2.1.2.md) — architecture, authorization lifecycle, threat model, formal models, verification results, limitations, and engineering roadmap.
+- [Research manuscript v1.0](docs/ZT-AEF_Research_Paper_v1.0.md) — research framing, model-checking results, limitations, and future work.
+- [Verification scope](verification/VERIFICATION_SCOPE.md)
+- [Reproducibility instructions](verification/REPRODUCIBILITY.md)
+
+The manuscript is a research draft. Before arXiv submission, add and verify a bibliography, complete a related-work comparison, and conduct an independent technical and editorial review. The manuscript does not claim peer review or certification.
+
 ## Repository contents
 
 The repository is being populated with:
