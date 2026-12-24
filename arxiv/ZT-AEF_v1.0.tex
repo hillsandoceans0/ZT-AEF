@@ -14,25 +14,23 @@
 \date{Version 1.0 --- 24 December 2026}
 \begin{document}
 \maketitle
-\section{ZT-AEF: A Zero-Trust Framework for Governing Consequential AI Execution}
-\noindent \textbf{Anirban Chowdhury}\\
-Independent Research Proposal Version 1.0 --- 24 December 2026
 
-\subsection{Abstract}
+\begin{abstract}
 The growing capabilities of AI systems make one governance question increasingly practical: when should an AI system be allowed to do something consequential outside its own computational environment? This paper introduces the Zero-Trust AI Execution Framework (ZT-AEF), a proposed way to separate a system's ability to reason, learn, and support research from the authority to take external action. Under ZT-AEF, an operation is allowed only when eight conditions are satisfied: the principal is identified (ID), control of the relevant credential is demonstrated (POP), required attestation is accepted (ATT), the request is fresh (FRESH), policy permits the operation (POLICY), the intended audience or destination is authorized (AUDIENCE), execution passes through the designated gateway (GATEWAY), and the configured risk checks approve it (RISK\_OK). Approval grants a short-lived capability limited to the action and scope in question, rather than open-ended permission.
 
 The paper sets out the actors, authorization lifecycle, capability properties, replay-control design, and formal models used to explore selected safety properties. We checked finite TLA+ specifications with the native TLC model checker. The atomic shared replay-cache model completed without an invariant violation. By contrast, the split check-then-commit and independent local-cache models produced counterexamples showing how duplicate acceptance can occur. Two finite session configurations completed; the original three-valued, two-nonce/two-flow configuration did not complete because its state space grew beyond the practical run. These findings apply only to the models and configurations described here. They do not establish the security of a deployed system. ZT-AEF is presented as a governance architecture and a reproducible formal-design study, not as a certified standard or production-ready solution.
 
-\textbf{Keywords:} AI governance; AI safety; zero trust; execution control; authorization; capability security; TLA+; formal methods; model checking.
+\end{abstract}
+\noindent\textbf{Keywords:} AI governance; AI safety; zero trust; execution control; authorization; capability security; TLA+; formal methods; model checking.
 
-\subsection{1. Introduction}
+\section{Introduction}
 Public discussion about AI governance can make several different questions sound like one: what kinds of systems should be built, what research should be possible, what resources a system may access, and what it should be allowed to do in the outside world. They overlap, but they are not interchangeable. Being able to plan an action is not the same as having permission to carry it out.
 
 ZT-AEF focuses on a specific part of that problem: the authority to carry out consequential operations beyond the system itself. Its guiding proposition is: “Restrict dangerous usage, not legitimate innovation and research.” That distinction should not be mistaken for a claim that every research activity is harmless. Research can involve sensitive information, powerful capabilities, or access to live systems, and those risks still call for appropriate safeguards. The argument here is more limited: restricting development broadly should not be the only, or automatic, response to the risks created when an AI system can act externally.
 
 The companion principle is: “Freedom to think. Accountability to act.” In practical terms, permission to act should be explicit, limited to a defined purpose, open to audit, and capable of being withdrawn.
 
-\subsubsection{1.1 Research questions}
+\subsection{Research questions}
 This proposal addresses four questions:
 
 \begin{enumerate}
@@ -41,7 +39,7 @@ This proposal addresses four questions:
 \item What replay-control assumptions are necessary when multiple enforcement replicas process requests?
 \item What can finite formal models demonstrate, and where do their conclusions stop?
 \end{enumerate}
-\subsubsection{1.2 Contributions}
+\subsection{Contributions}
 This paper contributes:
 
 \begin{itemize}
@@ -52,7 +50,7 @@ This paper contributes:
 \item finite native TLC results, counterexamples, and explicit limitations;
 \item an engineering roadmap for implementation-level evaluation.
 \end{itemize}
-\subsection{2. Related work and conceptual foundations}
+\section{Related work and conceptual foundations}
 ZT-AEF builds on established security and risk-management foundations; it does not introduce zero trust, proof-of-possession, or formal specification as new concepts.
 
 NIST SP 800-207 describes zero-trust architecture as a resource-focused approach in which subject and device authentication and authorization are evaluated before access to enterprise resources is established [1]. ZT-AEF adopts this resource- and request-oriented perspective but applies it specifically to AI-initiated consequential operations, making the action, destination audience, execution gateway, and bounded capability explicit in one authorization expression.
@@ -65,7 +63,7 @@ The formal specifications use the Temporal Logic of Actions (TLA+) and the TLC m
 
 The intended contribution is therefore not a claim to have invented the component security mechanisms. It is a proposed composition and governance framing: bind an AI-initiated operation to identity, proof, attestation, freshness, policy, audience, enforcement boundary, and risk approval, then grant only a short-lived and narrowly scoped capability. The extent to which this composition is novel or superior to particular existing systems remains a question for a fuller comparative study and independent review.
 
-\subsection{3. System model}
+\section{System model}
 The logical actors are:
 
 \begin{itemize}
@@ -81,7 +79,7 @@ The logical actors are:
 \end{itemize}
 A deployment may consolidate roles, but must document the resulting trust assumptions. Internal components are not automatically trusted merely because they are within one organization or application.
 
-\subsection{4. Authorization model}
+\section{Authorization model}
 For a requested action x:
 
 \noindent \textbf{ALLOW(x) = ID $\land$ POP $\land$ ATT $\land$ FRESH $\land$ POLICY $\land$ AUDIENCE $\land$ GATEWAY $\land$ RISK\_OK}\\
@@ -99,7 +97,7 @@ Each term is mandatory:
 \end{itemize}
 Unknown or failed mandatory evidence must not become implicit approval. A risk score cannot compensate for a failed identity, freshness, audience, or enforcement check. The model leaves predicate-specific algorithms and thresholds to a future protocol profile.
 
-\subsection{5. Authorization lifecycle}
+\section{Authorization lifecycle}
 A proposed request lifecycle is:
 
 \begin{enumerate}
@@ -115,10 +113,10 @@ A proposed request lifecycle is:
 \end{enumerate}
 The lifecycle is a design outline, not a complete interoperable protocol. Canonical encoding, cryptographic transcript construction, retry semantics, idempotency, and partial-operation handling remain to be specified.
 
-\subsection{6. Capability properties}
+\section{Capability properties}
 The capability should be scoped to the minimum action and resource, bound to an explicit audience, limited in time, bound to the request, revocable, and non-transferable where feasible. It should not grant an agent general-purpose authority. Delegation, attenuation, renewal, emergency override, and multi-party approval are open design areas.
 
-\subsection{7. Replay protection}
+\section{Replay protection}
 The TLA+ replay abstraction models two enforcement replicas and proof values. It compares:
 
 \begin{itemize}
@@ -130,12 +128,12 @@ The native TLC run for the atomic shared model completed with 9 generated states
 
 These results motivate a requirement for atomic shared replay-state semantics or a coordination protocol with equivalent guarantees. They do not prove that any particular distributed cache or database implements the required semantics. Partition, failover, eviction, crash recovery, and persistence need additional modeling and implementation tests.
 
-\subsection{8. Session, revocation, and enforcement model}
+\section{Session, revocation, and enforcement model}
 The session specification represents phases for offline, challenge, evidence, verification, policy evaluation, capability, active operation, denial, and termination. It also models nonce consumption, lease validity, revocation, PEP awareness of revocation, network partition state, and flow opening.
 
 The model is untimed and considers one session at a time. Its fairness assumptions and temporal properties do not establish a real-time revocation service-level objective. A deployed system must define maximum stale-authorization intervals, behavior during revocation-service unavailability, active-operation interruption semantics, clock assumptions, and races between revocation and execution.
 
-\subsection{9. Formal verification method and results}
+\section{Formal verification method and results}
 The specifications were checked with native TLA+ TLC model checking. The recorded tool version is 2026.12.24.010009. The repository release includes the models, configurations, logs, manifest, and report.
 
 \begin{longtable}{p{0.43\linewidth}p{0.29\linewidth}rr}
@@ -151,7 +149,7 @@ The session quotient groups evidence values F and U into NOT_T because the curre
 
 The replay counterexamples are expected negative findings. They demonstrate invariant violations in the modeled split and local-cache designs.
 
-\subsection{10. Limitations}
+\section{Limitations}
 The finite checks establish properties only of the supplied abstract models and configurations. They do not verify:
 
 \begin{itemize}
@@ -167,14 +165,14 @@ The finite checks establish properties only of the supplied abstract models and 
 \end{itemize}
 The model's abstraction omits important implementation details. Therefore, the results should be described as finite abstract-model verification, not proof that ZT-AEF is secure or production-ready.
 
-\subsection{11. Discussion}
+\section{Discussion}
 The distinction at the heart of ZT-AEF is simple, although implementing it well is not: an AI system may be able to work through a plan without automatically receiving the authority to carry it out. When it requests an external action, the request should be evaluated in context—what is being done, to which resource, for which audience, under which policy—and should pass through an enforcement point before execution.
 
 This is intended to focus controls on consequential use without treating all AI development as though it carried the same risk. It is not a substitute for human oversight, legal obligations, or safeguards tailored to particular domains. Nor does it settle which activities should be restricted. Those decisions depend on the capabilities involved, the environment, and the likely consequences.
 
 It also means that trust in an agent's identity is not a blank cheque. A known and otherwise trusted agent should not, on that basis alone, be able to perform any action, against any resource, for any recipient, whenever it chooses.
 
-\subsection{12. Future work}
+\section{Future work}
 The next research stage should:
 
 \begin{enumerate}
@@ -189,14 +187,14 @@ The next research stage should:
 \item commission independent security review;
 \item compare the architecture against relevant standards and prior systems with a verified bibliography.
 \end{enumerate}
-\subsection{13. Conclusion}
+\section{Conclusion}
 ZT-AEF sets out a proposed way to govern consequential AI actions: make authority explicit, tie it to a particular action and audience, keep it narrowly scoped and short-lived, and provide a way to revoke it. The TLC experiments offer a small but concrete illustration of why the details matter. In the replay model, atomic shared acceptance preserved the stated at-most-once property, while two alternative designs produced counterexamples. The session runs also show why the size and limits of a model need to be reported alongside a passing result.
 
 This work is an initial architecture and formal-design study. It is not a standard, a certification, or evidence that a deployed system is secure. The hope is that it gives researchers and practitioners a useful basis for examining a particular governance choice: how to restrict dangerous external use while leaving room for legitimate AI research and innovation.
 
 \textbf{Author:} Anirban Chowdhury
 
-\subsection{References}
+\section{References}
 [1] S. Rose, O. Borchert, S. Mitchell, and S. Connelly, "Zero Trust Architecture," National Institute of Standards and Technology, NIST Special Publication 800-207, Aug. 2020. doi: \href{https://doi.org/10.6028/NIST.SP.800-207}{10.6028/NIST.SP.800-207}.
 
 [2] E. Tabassi, "Artificial Intelligence Risk Management Framework (AI RMF 1.0)," National Institute of Standards and Technology, NIST AI 100-1, Jan. 2023. doi: \href{https://doi.org/10.6028/NIST.AI.100-1}{10.6028/NIST.AI.100-1}.
