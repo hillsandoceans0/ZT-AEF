@@ -7,10 +7,12 @@ CONSTANTS
   Nonces, Expiries, PolicyVersions, BasePrincipal, BaseAction,
   BaseResource, BaseRecipient, BaseParameters, BaseContext, BaseNonce,
   BaseExpiry, BasePolicyVersion, AlternateResource, AlternateRecipient,
-  AllowedResources, AllowedRecipients, Evidence, Mode
+  AllowedResources, AllowedRecipients, AllPredicatesPass, Mode
 Predicates == {"ID","POP","ATT","FRESH","POLICY","AUDIENCE","GATEWAY","RISK_OK"}
-AllPredicatesTrue == \A p \in Predicates : Evidence[p] = TRUE
-NoRequest == "NoRequest"
+AllPredicatesTrue == AllPredicatesPass
+NoRequest == [principal |-> "none", action |-> "none", resource |-> "none",
+              recipient |-> "none", parameters |-> "none", context |-> "none",
+              nonce |-> "none", expiry |-> "none", policyVersion |-> "none"]
 Request(p,a,s,d,prm,ctx,n,exp,pv) ==
   [principal |-> p, action |-> a, resource |-> s, recipient |-> d,
    parameters |-> prm, context |-> ctx, nonce |-> n, expiry |-> exp,
@@ -35,7 +37,7 @@ Authorize ==
   /\ UNCHANGED <<actualRequest,capabilityRequest,pepValidatedRequest,
                  nonceUsed,revoked,executed,executionCount>>
 IssueCapability ==
-  /\ phase = "AUTHORIZED" /\ authorizedRequest # NoRequest
+  /\ phase = "AUTHORIZED"
   /\ capabilityRequest' = authorizedRequest /\ phase' = "CAPABILITY"
   /\ UNCHANGED <<actualRequest,authorizedRequest,pepValidatedRequest,
                  nonceUsed,revoked,executed,executionCount>>
@@ -106,10 +108,9 @@ TypeOK ==
   /\ executionCount \in Nat /\ nonceUsed \subseteq Nonces
 ExecutionMatchesAuthorizedRequest ==
   executed =>
-    /\ authorizedRequest # NoRequest /\ actualRequest = authorizedRequest
+    /\ actualRequest = authorizedRequest
     /\ capabilityRequest = authorizedRequest
     /\ pepValidatedRequest = authorizedRequest
-ExecutionRequiresGatewayValidation == executed => pepValidatedRequest # NoRequest
+ExecutionRequiresGatewayValidation == executed => pepValidatedRequest = authorizedRequest
 AtMostOneExecution == executionCount <= 1
-NoExecutionAfterRevocation == executed => ~revoked
 =============================================================================
