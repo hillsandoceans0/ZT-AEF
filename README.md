@@ -62,11 +62,11 @@ These results are bounded/model-specific checks. They do not prove the security 
 - [Verification scope](verification/VERIFICATION_SCOPE.md)
 - [Reproducibility instructions](verification/REPRODUCIBILITY.md)
 
-The manuscript is a research draft. Before arXiv submission, add and verify a bibliography, complete a related-work comparison, and conduct an independent technical and editorial review. The manuscript does not claim peer review or certification.
+The manuscript includes an initial bibliography of primary standards and foundational references. Before arXiv submission, expand the comparative analysis where needed and conduct an independent technical and editorial review. The manuscript does not claim peer review or certification.
 
 ## Repository contents
 
-The repository is being populated with:
+The repository currently includes:
 
 - Formal TLA+ specifications and TLC configuration files.
 - Native TLC logs and verification manifest.
