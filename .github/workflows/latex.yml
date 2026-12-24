@@ -26,4 +26,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ZT-AEF-arxiv-manuscript
-          path: arxiv/ZT-AEF_v1.0.pdf
+          path: ZT-AEF_v1.0.pdf
