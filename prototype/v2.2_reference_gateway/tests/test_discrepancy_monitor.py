@@ -1,5 +1,5 @@
 import unittest
-from discrepancy_monitor import DiscrepancyMonitor, issue_evidence, digest
+from discrepancy_monitor import DiscrepancyMonitor, issue_evidence, digest, resource_receipt_to_evidence, canonical
 
 KEYS = {"agent": b"agent-test-key", "pep": b"pep-test-key",
         "resource": b"resource-test-key"}
@@ -69,6 +69,29 @@ class MonitorTests(unittest.TestCase):
             self.monitor.clear_quarantine("op-1", independently_reconciled=False)
         self.monitor.clear_quarantine("op-1", independently_reconciled=True)
         self.assertNotIn("op-1", self.monitor.quarantined_scopes)
+
+
+    def test_valid_resource_receipt_converts_to_monitor_evidence(self):
+        import hashlib, hmac
+        payload = {"source":"protected-resource","operation_id":"op-1",
+                   "request_digest":D,"outcome":"SUCCEEDED",
+                   "resource_sequence":4,"observed_at":NOW}
+        receipt_key = b"resource-receipt-key"
+        signature = hmac.new(receipt_key, canonical(payload), hashlib.sha256).hexdigest()
+        evidence = resource_receipt_to_evidence({"payload":payload,"signature":signature}, receipt_key)
+        self.assertEqual((evidence.source,evidence.event_type,evidence.operation_id),
+                         ("resource","EFFECT","op-1"))
+        self.assertEqual(evidence.request_digest,D)
+
+    def test_tampered_resource_receipt_is_rejected(self):
+        import hashlib, hmac
+        payload = {"source":"protected-resource","operation_id":"op-1",
+                   "request_digest":D,"outcome":"SUCCEEDED","observed_at":NOW}
+        key = b"resource-receipt-key"
+        signature = hmac.new(key, canonical(payload), hashlib.sha256).hexdigest()
+        payload["outcome"] = "FAILED"
+        with self.assertRaisesRegex(ValueError, "signature invalid"):
+            resource_receipt_to_evidence({"payload":payload,"signature":signature}, key)
 
 
 if __name__ == "__main__":
