@@ -19,7 +19,7 @@ docker compose up --abort-on-container-exit --exit-code-from agent_probe
 docker compose down -v
 ```
 
-A successful probe reports `direct_resource_path: BLOCKED` and `gateway_route: SUCCEEDED`.
+A successful probe reports `direct_dns_path: BLOCKED`, `direct_known_ip_path: BLOCKED`, `altered_gateway_request: DENIED`, and `approved_gateway_route: SUCCEEDED`.
 
 ## Security interpretation
 
