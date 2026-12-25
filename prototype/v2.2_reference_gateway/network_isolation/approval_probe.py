@@ -24,7 +24,7 @@ def main():
     now=int(time.time())
     approvals=[]
     for approver in ("alice",):
-        item=sign_approval(approver,REQUEST,PRIVATE_KEYS[approver],now=now,ttl=300)
+        item=sign_approval(approver,REQUEST,PRIVATE_KEYS[approver],now=now,ttl=300,key_id=approver+"-v1")
         approvals.append({**item.payload(),"signature":item.signature})
     payload={"request":REQUEST,"approvals":approvals}
     req=Request(URL,data=json.dumps(payload,sort_keys=True,separators=(",",":")).encode(),
