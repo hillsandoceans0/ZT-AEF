@@ -8,7 +8,7 @@ from dynamic_approval import (
 )
 
 NOW = 1_800_000_000
-KEYS = {"alice": b"alice-test-key", "bob": b"bob-test-key", "carol": b"carol-test-key"}
+KEYS = {"alice": b"alice-test-key", "bob": b"bob-test-key", "carol": b"carol-test-key", "dave": b"dave-test-key"}
 POLICY = ApprovalPolicy(
     "policy-dynamic-1", frozenset(KEYS), frozenset({"bob", "carol"}),
     {"LOW": (1, 0), "HIGH": (2, 1), "CRITICAL": (3, 2)},
@@ -84,8 +84,8 @@ class DynamicApprovalTests(unittest.TestCase):
         req = request(impact_tier="HIGH")
         items = approvals(req, ("alice", "carol"))
         self.assertEqual(len(self.validate(req, items)), 2)
-        non_board = approvals(req, ("alice", "alice"))[:1]
-        with self.assertRaisesRegex(ApprovalDenied, "INSUFFICIENT_HUMAN_APPROVALS"):
+        non_board = approvals(req, ("alice", "dave"))
+        with self.assertRaisesRegex(ApprovalDenied, "INSUFFICIENT_BOARD_APPROVALS"):
             self.validate(req, non_board)
 
     def test_critical_requires_three_and_two_board_members(self):
