@@ -122,3 +122,33 @@ def issue_resource_artifact(request: Mapping[str, Any], approver_ids: tuple[str,
         "expires_at": min(int(request.get("expires_at", now + ttl)), now + ttl),
     }
     return {"payload": payload, "signature": mac(issuer_key, payload)}
+
+
+def verify_dynamic_resource_artifact(artifact, request, key: bytes, *, now=None,
+                                     expected_audience="demo-resource",
+                                     expected_issuer="ztaef-demo-approval-authority"):
+    """Resource-side verification; caller supplies a key unavailable to gateway."""
+    import time
+    if not isinstance(artifact, Mapping):
+        raise ApprovalDenied("MALFORMED_AUTHORIZATION")
+    payload, signature = artifact.get("payload"), artifact.get("signature")
+    if not isinstance(payload, Mapping) or not isinstance(signature, str):
+        raise ApprovalDenied("MALFORMED_AUTHORIZATION")
+    if not valid_mac(key, payload, signature):
+        raise ApprovalDenied("INVALID_AUTHORIZATION_SIGNATURE")
+    if payload.get("issuer") != expected_issuer:
+        raise ApprovalDenied("UNTRUSTED_ISSUER")
+    if payload.get("audience") != expected_audience or request.get("audience") != expected_audience:
+        raise ApprovalDenied("AUDIENCE_MISMATCH")
+    if payload.get("operation_id") != request.get("operation_id"):
+        raise ApprovalDenied("OPERATION_MISMATCH")
+    if payload.get("request_digest") != digest(request):
+        raise ApprovalDenied("REQUEST_DIGEST_MISMATCH")
+    if payload.get("policy_version") != request.get("policy_version"):
+        raise ApprovalDenied("POLICY_VERSION_MISMATCH")
+    expiry = payload.get("expires_at")
+    issued = payload.get("issued_at")
+    current = int(time.time()) if now is None else now
+    if not isinstance(expiry, int) or not isinstance(issued, int) or not issued <= current < expiry:
+        raise ApprovalDenied("AUTHORIZATION_EXPIRED_OR_NOT_YET_VALID")
+    return dict(payload)
