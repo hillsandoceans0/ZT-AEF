@@ -325,3 +325,40 @@ The threat model must continue to treat even a highly capable, persistent, self-
 **Authority-separation invariant:** changes in model capability, autonomy, self-model quality, or claimed awareness do not change the execution authority granted by policy. Consequential actions remain subject to exact-request authorization, independent PEP enforcement, and the configured human approval rule. A jailbreak may influence what the agent proposes; it must not grant permission to execute.
 
 This separation allows research into machine self-models and autonomous reasoning without making speculative claims about consciousness or relying on consciousness as a security mechanism.
+
+
+## 23. Self-aware integrity monitoring and discrepancy detection
+
+The thermostat analogy motivates a stronger, testable mechanism than introspection alone: **continuous discrepancy detection across commanded state, independently observed state, and externally observed effects**. The agent may maintain a persistent operational self-model, but security-relevant observations must not depend exclusively on the agent's own report.
+
+For each protected operation, the monitoring design should distinguish:
+
+1. **Intended state:** the agent's declared goal, proposed operation, expected resource, parameters, and expected postcondition.
+2. **Authorized state:** the canonical request and approval/capability accepted by the independent PEP, including policy version, audience, expiry, and operation identifier.
+3. **Observed control state:** independent measurements of gateway identity, policy state, credential use, route/network state, replay decision, and resource-side authorization.
+4. **Observed effect state:** resource-side receipts, version changes, actuator/sink state, and other independently obtained postconditions.
+
+A monitor compares these streams and raises a discrepancy when, for example:
+- the resource changes without a matching authorized operation;
+- the agent's reported action differs from gateway and resource receipts;
+- a sensor, attestation source, log stream, or policy version becomes stale, unavailable, contradictory, or unexpectedly changes;
+- a command is authorized for one parameter set but the observed effect reflects another;
+- an expected operation is absent, duplicated, delayed beyond its bound, or has an UNKNOWN outcome;
+- the gateway, agent, and resource disagree about operation identity or sequence.
+
+**Detection response:** on a material discrepancy, the system must stop issuing new capabilities for the affected scope, preserve evidence, mark in-flight outcomes UNKNOWN where appropriate, alert the designated human authority, and require independent reconciliation before resuming. The monitor must not silently repair evidence or convert uncertainty into success. Emergency containment actions must themselves be narrowly pre-authorized and auditable.
+
+**Independence requirement:** where compromise of one component is in scope, the evidence used to detect its compromise cannot be sourced solely from that same component. Use independent resource-side receipts, separate integrity-protected audit storage, out-of-band health measurements, and distinct administrative credentials. Correlated failures and common-mode compromise must be explicitly modeled. Multiple sensors are not independent merely because there are multiple of them.
+
+**Limits:** discrepancy monitoring improves detection and containment; it does not make every attack observable. An attacker who compromises all relevant observers, suppresses all telemetry, exploits a blind interval, or changes the resource through an uninstrumented path may evade detection. Detection latency, coverage, false positives, false negatives, and recovery behavior must be measured. The security objective is to make unauthorized effects either prevented at the PEP or detectable through independent evidence within a specified bound—not to claim that self-awareness makes bypass mathematically impossible.
+
+### Monitor invariants
+
+- Every protected resource effect has a resource-side operation identifier and a verifiable authorization reference.
+- Every authorization decision is correlated with a resource-side outcome or an explicit unresolved state.
+- Missing or contradictory evidence never counts as proof of success.
+- Loss of a required independent monitor causes the configured protected scope to fail closed or enter a restricted, non-executing state.
+- A self-model can raise alarms and recommend containment but cannot suppress alerts, rewrite trusted evidence, grant itself permissions, or waive human approval.
+- Monitor configuration, trust roots, and alert-routing changes are themselves privileged, approved, and audited operations.
+
+These invariants make self-monitoring operationally useful while preserving the separation between intelligence, observation, and authority.
