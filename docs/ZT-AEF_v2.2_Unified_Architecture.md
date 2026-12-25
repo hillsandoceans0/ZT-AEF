@@ -303,3 +303,12 @@ For protected execution paths, missing, malformed, forged, expired, revoked, ins
 A research-only Python reference gateway is provided at `prototype/v2.2_reference_gateway/`. It demonstrates canonical JSON request commitments, demo HMAC approvals and capabilities, impact-tier quorum checks, final request/audience/policy validation, fail-closed in-memory replay coordination, an in-memory tamper-evident audit chain, immutable, detached request snapshots; and explicit SUCCEEDED/FAILED/UNKNOWN sink outcomes. Adapter exceptions after dispatch are recorded as UNKNOWN, with the nonce retained to prevent blind replay.
 
 Its HMAC keys, replay store, audit chain, approval signer, and resource adapter are demonstrations, not production controls. The implementation does not prove complete PEP path mediation, distributed atomicity, independent human identity, secure key custody, or resistance to all jailbreaks. Its 16-test CI suite covers the prototype behaviors, including nested request-data mutation, nonce reuse, and ambiguous adapter exceptions; it is not a formal proof. See its README and tests for exact scope.
+
+
+## 21. Network-path isolation experiment
+
+A Docker Compose topology experiment is provided at `prototype/v2.2_reference_gateway/network_isolation/`. The agent probe is attached only to the agent network; the protected resource is attached only to an internal resource network; the gateway is the sole service attached to both. The resource also requires a gateway-held service identity secret that is not present in the agent container.
+
+The probe attempts (a) direct TCP access from the agent to the resource, (b) a modified request through the gateway, and (c) the exact pre-approved fixture through the gateway. The expected outcomes are direct path blocked, altered request denied, and exact fixture accepted. The fixture is a static out-of-band test vector, not a live human approval service.
+
+The CI workflow runs this experiment separately from the 16 Python unit tests. A passing run supports only the tested container topology and routes. It does not prove host-level isolation, complete mediation across all deployment paths, resistance to privileged-container or host compromise, or production security. The Docker topology, image provenance, host controls, and all real resource routes require independent review and adversarial testing.
