@@ -105,3 +105,25 @@ class DiscrepancyMonitor:
         if not independently_reconciled:
             raise PermissionError("independent reconciliation is required")
         self.quarantined_scopes.discard(operation_id)
+
+
+def resource_receipt_to_evidence(receipt: Mapping, receipt_key: bytes) -> Evidence:
+    """Verify a resource-signed receipt before adapting it to monitor evidence."""
+    if not isinstance(receipt, Mapping):
+        raise ValueError("resource receipt must be an object")
+    payload = receipt.get("payload")
+    signature = receipt.get("signature")
+    if not isinstance(payload, Mapping) or not isinstance(signature, str):
+        raise ValueError("malformed resource receipt")
+    expected = hmac.new(receipt_key, canonical(payload), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        raise ValueError("resource receipt signature invalid")
+    required = ("operation_id", "request_digest", "outcome", "observed_at")
+    if any(name not in payload for name in required):
+        raise ValueError("resource receipt missing required fields")
+    return issue_evidence(
+        receipt_key, source="resource", event_type="EFFECT",
+        operation_id=payload["operation_id"],
+        request_digest=payload["request_digest"],
+        outcome=payload["outcome"], observed_at=payload["observed_at"],
+    )
