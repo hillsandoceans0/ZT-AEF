@@ -1,0 +1,27 @@
+name: ZT-AEF v2.2 gateway and monitor tests
+
+on:
+  push:
+    branches: [architecture/v2.2-unified-security]
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v2.2-monitor.yml"
+  pull_request:
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v2.2-monitor.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run gateway and discrepancy-monitor tests
+        working-directory: prototype/v2.2_reference_gateway
+        run: python -m unittest discover -s tests -v
