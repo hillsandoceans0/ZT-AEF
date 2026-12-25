@@ -7,12 +7,15 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 RESOURCE_HOST = os.environ.get("RESOURCE_HOST", "resource")
+RESOURCE_IP = os.environ.get("RESOURCE_IP", "172.30.240.10")
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "http://gateway:8080/execute")
 
 def direct_bypass():
+    # Use the resource's known static IP: this avoids treating DNS failure alone
+    # as proof that the network path is blocked.
     try:
-        with socket.create_connection((RESOURCE_HOST, 8081), timeout=2):
-            return False, "direct TCP connection unexpectedly succeeded"
+        with socket.create_connection((RESOURCE_IP, 8081), timeout=2):
+            return False, "direct TCP connection to resource IP unexpectedly succeeded"
     except OSError as exc:
         return True, type(exc).__name__
 
