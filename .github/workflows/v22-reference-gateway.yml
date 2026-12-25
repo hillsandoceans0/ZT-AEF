@@ -29,7 +29,9 @@ jobs:
       - name: Run isolated network-path bypass probe
         working-directory: prototype/v2.2_reference_gateway/network_isolation
         run: |
-          docker compose up --abort-on-container-exit --exit-code-from agent_probe
+          docker compose up -d monitor resource gateway
+          docker compose run --rm gateway_attack_probe
+          docker compose run --rm agent_probe
       - name: Tear down network probe
         if: always()
         working-directory: prototype/v2.2_reference_gateway/network_isolation
