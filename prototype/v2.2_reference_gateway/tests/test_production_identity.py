@@ -186,6 +186,19 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(IdentityBoundaryError, "OUTSIDE_VALIDITY"):
             self.registry.get_active(ISSUER, "subject-123", now=NOW + 600)
 
+    def test_enrollment_audit_records_governing_administrators(self):
+        self.registry.enroll(
+            issuer=ISSUER, subject="subject-admin-audit", approver_id="audit-user",
+            role="APPROVER", key_id="audit-k1", kms_key_id="audit-kms",
+            public_key_b64=self.public, valid_from=NOW-1, valid_until=NOW+10,
+            now=NOW, authorized_by=["admin-issuer|admin-subject"])
+        with self.registry._connect() as db:
+            event = db.execute(
+                "SELECT event_json FROM identity_audit ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()["event_json"]
+        self.assertIn("admin-issuer|admin-subject", event)
+        self.assertTrue(self.registry.verify_audit_chain())
+
     def test_invalid_key_length_denied(self):
         with self.assertRaisesRegex(IdentityBoundaryError, "INVALID_ENROLLMENT_PUBLIC_KEY"):
             self.registry.enroll(

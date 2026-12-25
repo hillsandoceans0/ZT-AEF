@@ -223,8 +223,13 @@ class DurableIdentityRegistry:
 
     def enroll(self, *, issuer: str, subject: str, approver_id: str, role: str,
                key_id: str, kms_key_id: str, public_key_b64: str,
-               valid_from: int, valid_until: int, now: int | None = None):
+               valid_from: int, valid_until: int, now: int | None = None,
+               authorized_by: list[str] | None = None):
         now = int(time.time()) if now is None else int(now)
+        if (authorized_by is not None and
+                (not isinstance(authorized_by, list) or
+                 any(not isinstance(actor, str) or not actor for actor in authorized_by))):
+            raise IdentityBoundaryError("INVALID_ENROLLMENT_AUTHORIZERS")
         if (not all(isinstance(x, str) and x for x in
                     (issuer, subject, approver_id, key_id, kms_key_id, public_key_b64))
                 or role not in {"APPROVER", "BOARD"}
@@ -247,7 +252,8 @@ class DurableIdentityRegistry:
                 )
                 self._audit(db, {"type": "IDENTITY_ENROLLED", "issuer": issuer,
                     "subject": subject, "approver_id": approver_id, "role": role,
-                    "key_id": key_id, "kms_key_id": kms_key_id}, now)
+                    "key_id": key_id, "kms_key_id": kms_key_id,
+                    "authorized_by": authorized_by or []}, now)
                 db.commit()
             except sqlite3.IntegrityError as exc:
                 db.rollback()
@@ -504,7 +510,8 @@ class IdentityAdminService:
         self.registry.enroll(
             issuer=issuer, subject=subject, approver_id=approver_id, role=role,
             key_id=key_id, kms_key_id=kms_key_id, public_key_b64=public_key_b64,
-            valid_from=valid_from, valid_until=valid_until, now=now)
+            valid_from=valid_from, valid_until=valid_until, now=now,
+            authorized_by=sorted(f"{c['iss']}|{c['sub']}" for c in claims_list))
         return {
             "approver_id": approver_id, "role": role, "key_id": key_id,
             "kms_key_id": kms_key_id, "public_key_sha256": hashlib.sha256(public_key).hexdigest(),
