@@ -85,7 +85,6 @@ services:
     networks: [agent_net]
     depends_on:
       gateway: {condition: service_healthy}
-      gateway_attack_probe: {condition: service_completed_successfully}
       monitor: {condition: service_healthy}
     read_only: true
     security_opt: [no-new-privileges:true]
