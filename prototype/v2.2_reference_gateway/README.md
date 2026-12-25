@@ -28,3 +28,8 @@ python -m unittest discover -s tests -v
 - Human approval UI, identity provider, policy administration, revocation, attestation, key rotation, and operational hardening are not implemented.
 - Adapter exceptions after dispatch are surfaced as UNKNOWN, with the nonce retained; real adapters need sink-native idempotency and reconciliation. The request parameters/context are detached and frozen at construction to prevent caller-side mutation after approval.
 - These tests establish only the behaviors exercised in this prototype. They are not a formal proof, certification, or guarantee against every jailbreak or bypass.
+
+
+## Self-model and authority
+
+ZT-AEF does not prohibit persistent self-models, metacognition, reflection, or autonomous planning. These may improve an agent's ability to understand its own capabilities, uncertainty, goals, and mistakes. They do not grant execution authority. A self-aware or highly capable agent is still treated as potentially compromised or mistaken; only the independent authorization and PEP path can authorize a protected effect. Self-awareness is not a security credential and cannot replace human approval.
