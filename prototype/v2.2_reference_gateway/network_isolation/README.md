@@ -17,7 +17,7 @@ docker compose down -v
 
 ## Security interpretation and limitations
 
-This is a research demonstration, not a production signing system. HMAC keys and the pre-issued artifact are fixtures. The gateway cannot mint an artifact for changed request content using only its held fixture, but a compromised gateway can replay the static artifact until the resource consumes its operation ID. Resource replay state and receipt sequence are in-memory and single-process; the receipt is not durable audit or non-repudiation. The experiment does not prove host-level isolation, complete mediation, distributed replay safety, key custody, or resistance to privileged-container/host compromise. Production requires asymmetric signatures or managed authorization, independent key custody and rotation, durable atomic replay/idempotency at the sink, authenticated resource receipts, and adversarial tests against every real resource route.
+This is a research demonstration, not a production identity or signing system. The request approvals and resource capabilities use Ed25519 signatures. The Docker harness uses deterministic, publicly known private-key fixtures; they demonstrate asymmetric verification, not secure human identity. The gateway cannot mint an artifact for changed request content using only its held fixture, but a compromised gateway can replay the static artifact until the resource consumes its operation ID. Resource replay state and receipt sequence are in-memory and single-process; the receipt is not durable audit or non-repudiation. The experiment does not prove host-level isolation, complete mediation, distributed replay safety, key custody, or resistance to privileged-container/host compromise. Production requires independently authenticated identity enrollment, private-key custody in hardware-backed or managed signing services, key rotation/revocation, durable atomic replay/idempotency at the sink, authenticated resource receipts, and adversarial tests against every real resource route.
 
 
 ## Compromised-gateway and live-monitor probes
@@ -33,7 +33,7 @@ docker compose up --abort-on-container-exit --exit-code-from agent_probe
 docker compose down -v
 ```
 
-The attack probe is a separate container with the same resource-network reachability as the gateway, not a process-level compromise of the gateway container. The live monitor is an in-memory demonstration service: events are not durably persisted, HMAC verification keys are shared lab fixtures, no active resource quarantine/revocation is wired to findings, and the monitor itself is not hardened against host or privileged-container compromise. A consistent triplet demonstrates correlation for this tested operation; it does not establish complete telemetry coverage, continuous monitoring, bounded detection latency for missing events, or production containment.
+The attack probe is a separate container with the same resource-network reachability as the gateway, not a process-level compromise of the gateway container. The live monitor is an in-memory demonstration service: events are not durably persisted, its evidence and receipt channels still use HMAC lab fixtures, no active resource quarantine/revocation is wired to findings, and the monitor itself is not hardened against host or privileged-container compromise. A consistent triplet demonstrates correlation for this tested operation; it does not establish complete telemetry coverage, continuous monitoring, bounded detection latency for missing events, or production containment.
 
 ## Independent approval-decision path (latest prototype step)
 
@@ -45,7 +45,7 @@ Approval issuance no longer creates approver signatures inside the authority ser
 - The gateway can ask the authority to authorize a request, but it cannot directly submit approval decisions to the intake service and cannot manufacture valid approver signatures using its own configuration.
 - The agent integration probe waits for the separate approval harness to complete, then submits the exact matching request.
 
-This is an architectural separation test, not proof of real human approval. The approval client is a deterministic test harness; HMAC secrets are demo fixtures; the decision store is in-memory and unauthenticated beyond Docker network placement. A privileged host/container compromise, access to the admin network, or theft of test keys remains outside this test's guarantees. Production would require independently authenticated approver identities, asymmetric signing or a managed approval provider, durable tamper-evident decision storage, key custody/rotation, and explicit revocation and expiry controls. The approval authority is not a trustworthy boundary if its own process or host is compromised.
+This is an architectural separation test, not proof of real human approval. The approval client is a deterministic test harness using publicly known Ed25519 private-key fixtures; the authority holds only registered approver public keys, and the resource holds only the issuer public key. Signature verification demonstrates asymmetric key separation, but a key-to-person identity binding is not established. The decision store is in-memory and unauthenticated beyond Docker network placement. A privileged host/container compromise, access to the admin network, or theft of test keys remains outside this test's guarantees. Production would require an authenticated identity provider and independently verified enrollment of each approver public key, protected private-key custody, durable tamper-evident decision storage, key rotation/revocation, and explicit revocation and expiry controls. The approval authority is not a trustworthy boundary if its own process or host is compromised.
 
 The integration topology should be launched with:
 
@@ -53,3 +53,16 @@ The integration topology should be launched with:
 docker compose up --abort-on-container-exit --exit-code-from agent_probe
 docker compose down -v
 ```
+
+
+## Ed25519 approval and capability signatures (latest prototype step)
+
+The dynamic approval path now uses Ed25519 rather than shared HMAC secrets:
+
+- The admin-side harness signs request-digest-bound approval decisions with fixture private keys.
+- The approval authority is provisioned with approver public keys only and verifies each signature before applying the impact-tier and board quorum policy.
+- The authority signs the short-lived resource capability with its issuer private key.
+- The protected resource receives only the issuer public key and verifies the capability independently; it does not share an authorization secret with the authority.
+- The compromised-gateway probe carries one deliberately pre-issued valid artifact but has no approver or issuer private key. It confirms that first use is accepted by design and the subsequent replay is rejected.
+
+The fixture private keys and public keys are intentionally reproducible and are not secrets. Ed25519 proves that a signature was made by the holder of the corresponding private key; it does not prove who that holder is. This prototype still lacks real human authentication, verified identity enrollment, secure key custody, rotation/revocation, durable decision storage, durable replay state, and production-grade receipt signing. The monitor's agent/PEP/receipt evidence channel continues to use HMAC lab keys. The Docker build pins the `cryptography` dependency for the asymmetric services.
