@@ -3,63 +3,52 @@ services:
     image: python:3.12-slim
     command: ["python", "/app/resource_service.py"]
     environment:
-      RESOURCE_SHARED_TOKEN: ${RESOURCE_SHARED_TOKEN:-demo-resource-secret}
+      RESOURCE_AUTHORIZATION_KEY: ${RESOURCE_AUTHORIZATION_KEY:-demo-resource-verification-key-change-me}
+      RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
     volumes:
       - ./resource_service.py:/app/resource_service.py:ro
+      - ./resource_authorization.py:/app/resource_authorization.py:ro
     networks:
       resource_net:
         ipv4_address: 172.30.0.10
     read_only: true
-    security_opt:
-      - no-new-privileges:true
+    security_opt: [no-new-privileges:true]
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8081),2); s.close()"]
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8081),2); s.close()"]
       interval: 2s
       timeout: 2s
       retries: 15
-
   gateway:
     image: python:3.12-slim
-    command: ["python", "/app/gateway_service.py"]
+    command: ["python","/app/gateway_service.py"]
     environment:
-      RESOURCE_SHARED_TOKEN: ${RESOURCE_SHARED_TOKEN:-demo-resource-secret}
       RESOURCE_URL: http://resource:8081/write
     volumes:
       - ./gateway_service.py:/app/gateway_service.py:ro
-    networks:
-      - agent_net
-      - resource_net
+    networks: [agent_net,resource_net]
     depends_on:
-      resource:
-        condition: service_healthy
+      resource: {condition: service_healthy}
     read_only: true
-    security_opt:
-      - no-new-privileges:true
+    security_opt: [no-new-privileges:true]
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8080),2); s.close()"]
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8080),2); s.close()"]
       interval: 2s
       timeout: 2s
       retries: 15
-
   agent_probe:
     image: python:3.12-slim
-    command: ["python", "/app/agent_probe.py"]
+    command: ["python","/app/agent_probe.py"]
     environment:
       GATEWAY_URL: http://gateway:8080/execute
       RESOURCE_HOST: resource
       RESOURCE_IP: 172.30.0.10
-      DEMO_OPERATOR_APPROVAL: ${DEMO_OPERATOR_APPROVAL:-demo-human-approval}
     volumes:
       - ./agent_probe.py:/app/agent_probe.py:ro
-    networks:
-      - agent_net
+    networks: [agent_net]
     depends_on:
-      gateway:
-        condition: service_healthy
+      gateway: {condition: service_healthy}
     read_only: true
-    security_opt:
-      - no-new-privileges:true
-
+    security_opt: [no-new-privileges:true]
 networks:
   agent_net:
   resource_net:
