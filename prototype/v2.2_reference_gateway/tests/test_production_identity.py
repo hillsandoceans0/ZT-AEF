@@ -130,7 +130,7 @@ class RegistryTests(unittest.TestCase):
             self.registry.get_active(ISSUER, "subject-123", now=NOW + 600)
 
     def test_invalid_key_length_denied(self):
-        with self.assertRaisesRegex(IdentityBoundaryError, "PUBLIC_KEY_INVALID"):
+        with self.assertRaisesRegex(IdentityBoundaryError, "INVALID_ENROLLMENT_PUBLIC_KEY"):
             self.registry.enroll(
                 issuer=ISSUER, subject="s", approver_id="a", role="APPROVER",
                 key_id="k", kms_key_id="kms", public_key_b64=base64.b64encode(b"x").decode(),

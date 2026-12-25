@@ -76,7 +76,8 @@ class OIDCVerifier:
                 token, signing_key, algorithms=list(self.config.algorithms),
                 audience=self.config.audience, issuer=self.config.issuer,
                 leeway=self.config.leeway_seconds,
-                options={"require": ["iss", "aud", "sub", "iat", "exp", "auth_time"]},
+                options={"require": ["iss", "aud", "sub", "iat", "exp", "auth_time"],
+                         "verify_iat": False, "verify_exp": False, "verify_nbf": False},
             )
         except Exception as exc:
             raise IdentityBoundaryError("OIDC_TOKEN_INVALID") from exc
@@ -100,6 +101,14 @@ class OIDCVerifier:
             raise IdentityBoundaryError("OIDC_AUTH_TIME_IN_FUTURE")
         if now - auth_time > self.config.max_auth_age_seconds + self.config.leeway_seconds:
             raise IdentityBoundaryError("STEP_UP_AUTHENTICATION_TOO_OLD")
+        expires_at = claims.get("exp")
+        not_before = claims.get("nbf", 0)
+        if (isinstance(expires_at, bool) or not isinstance(expires_at, int)
+                or expires_at <= now - self.config.leeway_seconds):
+            raise IdentityBoundaryError("OIDC_TOKEN_EXPIRED")
+        if (isinstance(not_before, bool) or not isinstance(not_before, int)
+                or not_before > now + self.config.leeway_seconds):
+            raise IdentityBoundaryError("OIDC_TOKEN_NOT_YET_VALID")
         if issued_at > now + self.config.leeway_seconds:
             raise IdentityBoundaryError("OIDC_ISSUED_AT_IN_FUTURE")
         return claims
