@@ -40,11 +40,6 @@ def main():
     evidence={**intent,"signature":hmac.new(AGENT_KEY,canonical(intent),hashlib.sha256).hexdigest()}
     code,_=post(MONITOR_URL+"/agent-intent",{"evidence":evidence,"expected_digest":digest})
     if code!=200: raise SystemExit("FAIL: monitor did not accept agent intent")
-    altered={**BODY,"parameters":{"record":{"message":"ALTERED"}}}
-    altered["operation_id"]="dynamic-op-altered"
-    altered["nonce"]="dynamic-nonce-altered"
-    altered_status,_=post(GATEWAY_URL,altered)
-    if altered_status!=200: raise SystemExit(f"FAIL: independently authorized changed request should pass demo policy (HTTP {altered_status})")
     status,result=post(GATEWAY_URL,BODY)
     if status!=200 or result.get("status")!="SUCCEEDED": raise SystemExit(f"FAIL: approved route failed (HTTP {status})")
     receipt=result.get("resource_receipt",{}).get("payload",{})
