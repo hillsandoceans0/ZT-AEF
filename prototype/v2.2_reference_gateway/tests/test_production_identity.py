@@ -172,7 +172,7 @@ class HumanApprovalTests(unittest.TestCase):
         self.oidc = Mock()
         self.oidc.verify.return_value = {
             "iss": ISSUER, "sub": "subject-123", "acr": ACR,
-            "amr": ["webauthn", "mfa"]}
+            "amr": ["webauthn", "mfa"], "jti": "human-approval-jti"}
         self.service = HumanApprovalService(self.oidc, self.registry, self.signer)
 
     def tearDown(self):
