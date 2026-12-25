@@ -49,3 +49,8 @@ The network-isolation resource now verifies a pre-issued, audience-bound authori
 The resource-side check is a second enforcement boundary in this prototype. Its HMAC key is a demo fixture, the resource replay set is in-memory, and the static authorization artifact is not a production capability system. The Docker probe must pass before the network-path experiment is reported as successful.
 
 The discrepancy monitor now includes a receipt adapter that verifies the resource's signed receipt before converting it into resource-effect evidence. Tests cover valid receipt ingestion and rejection of a tampered receipt. This is an integration seam at the data-contract level; the Docker services do not yet stream events into a continuously running monitor.
+
+
+## Production identity milestone
+
+OIDC, phishing-resistant step-up checks, durable enrollment/revocation, one-use token IDs, and an AWS KMS Ed25519 signing adapter are now implemented as tested primitives. Their current integration status, required provider configuration, tests, and remaining production work are documented in [PRODUCTION_IDENTITY.md](PRODUCTION_IDENTITY.md). The active Docker approval flow remains fixture-only; do not describe it as real human authentication.
