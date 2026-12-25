@@ -20,8 +20,7 @@ def gateway_route():
     body = json.dumps({"operation_id": "demo-op-001", "action": "write",
                        "record": {"message": "authorized via PEP"}}).encode()
     request = Request(GATEWAY_URL, data=body, method="POST",
-                      headers={"Content-Type": "application/json",
-                               "X-Demo-Operator-Approval": os.environ["DEMO_OPERATOR_APPROVAL"]})
+                      headers={"Content-Type": "application/json"})
     with urlopen(request, timeout=4) as response:
         return response.status, json.loads(response.read())
 
