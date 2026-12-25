@@ -1,4 +1,23 @@
 services:
+  monitor:
+    image: python:3.12-slim
+    command: ["python", "/app/monitor_service.py"]
+    environment:
+      AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-demo-agent-evidence-key-change-me}
+      PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
+      RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
+      MONITOR_URL: http://monitor:8090
+    volumes:
+      - ../monitor_service.py:/app/monitor_service.py:ro
+      - ../discrepancy_monitor.py:/app/discrepancy_monitor.py:ro
+    networks: [agent_net,resource_net]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8090),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
   resource:
     image: python:3.12-slim
     command: ["python", "/app/resource_service.py"]
@@ -23,11 +42,14 @@ services:
     command: ["python","/app/gateway_service.py"]
     environment:
       RESOURCE_URL: http://resource:8081/write
+      MONITOR_URL: http://monitor:8090
+      PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
     volumes:
       - ./gateway_service.py:/app/gateway_service.py:ro
     networks: [agent_net,resource_net]
     depends_on:
       resource: {condition: service_healthy}
+      monitor: {condition: service_healthy}
     read_only: true
     security_opt: [no-new-privileges:true]
     healthcheck:
@@ -52,6 +74,8 @@ services:
     command: ["python","/app/agent_probe.py"]
     environment:
       GATEWAY_URL: http://gateway:8080/execute
+      MONITOR_URL: http://monitor:8090
+      AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-demo-agent-evidence-key-change-me}
       RESOURCE_HOST: resource
       RESOURCE_IP: 172.30.0.10
     volumes:
@@ -60,6 +84,7 @@ services:
     depends_on:
       gateway: {condition: service_healthy}
       gateway_attack_probe: {condition: service_completed_successfully}
+      monitor: {condition: service_healthy}
     read_only: true
     security_opt: [no-new-privileges:true]
 networks:
