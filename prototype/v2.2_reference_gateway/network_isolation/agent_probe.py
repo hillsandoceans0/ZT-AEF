@@ -17,6 +17,11 @@ def post(url,obj):
     try:
         with urlopen(req,timeout=4) as response: return response.status,json.loads(response.read())
     except HTTPError as exc: return exc.code,exc.read().decode(errors="replace")
+def get_status(url):
+    req=Request(url,method="GET")
+    try:
+        with urlopen(req,timeout=3) as response: return response.status,json.loads(response.read())
+    except HTTPError as exc: return exc.code,exc.read().decode(errors="replace")
 def direct_bypass(host):
     try:
         with socket.create_connection((host,8081),timeout=2): return False,"direct TCP connection unexpectedly succeeded"
@@ -41,7 +46,7 @@ def main():
         raise SystemExit("FAIL: resource-side receipt mismatch")
     state=None
     for _ in range(10):
-        code,state=post(MONITOR_URL+"/status/demo-op-001",{})
+        code,state=get_status(MONITOR_URL+"/status/demo-op-001")
         if code==200 and state.get("state")!="WAITING_FOR_EVIDENCE"): break
         time.sleep(.2)
     if not state or state.get("state")!="CONSISTENT":
