@@ -47,7 +47,7 @@ def main():
     state=None
     for _ in range(10):
         code,state=get_status(MONITOR_URL+"/status/demo-op-001")
-        if code==200 and state.get("state")!="WAITING_FOR_EVIDENCE"): break
+        if code==200 and state.get("state")!="WAITING_FOR_EVIDENCE": break
         time.sleep(.2)
     if not state or state.get("state")!="CONSISTENT":
         raise SystemExit(f"FAIL: monitor did not reconcile all three evidence sources: {state}")
