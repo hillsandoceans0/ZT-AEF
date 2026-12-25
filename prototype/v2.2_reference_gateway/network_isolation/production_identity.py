@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import sqlite3
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Protocol
@@ -141,10 +143,14 @@ class DurableIdentityRegistry:
                 );
             """)
 
+    @contextmanager
     def _connect(self):
         db = sqlite3.connect(self.database_path, timeout=10)
         db.row_factory = sqlite3.Row
-        return db
+        try:
+            yield db
+        finally:
+            db.close()
 
     @staticmethod
     def _audit(db, event: Mapping[str, Any], now: int):
@@ -247,7 +253,7 @@ class DurableIdentityRegistry:
             expected = hashlib.sha256(
                 previous.encode("ascii") + b"\\n" + row["event_json"].encode("utf-8")
             ).hexdigest()
-            if not hashlib.compare_digest(expected, row["event_hash"]):
+            if not hmac.compare_digest(expected, row["event_hash"]):
                 return False
             previous = row["event_hash"]
         return True
@@ -315,5 +321,27 @@ class HumanApprovalService:
             "authentication_acr": claims["acr"],
             "authentication_amr": sorted(claims["amr"]),
         }
+        enrolled_public = base64.b64decode(identity["public_key_b64"], validate=True)
+        kms_public = self.signer.public_key(identity["kms_key_id"])
+        if not hmac.compare_digest(enrolled_public, kms_public):
+            raise IdentityBoundaryError("ENROLLED_KEY_DOES_NOT_MATCH_KMS_KEY")
         signature = self.signer.sign(identity["kms_key_id"], canonical(payload))
         return {**payload, "signature": base64.b64encode(signature).decode("ascii")}
+
+
+def verify_human_approval(envelope: Mapping[str, Any], public_key: bytes) -> bool:
+    """Verify a KMS-produced human approval using its enrolled Ed25519 public key."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    if not isinstance(envelope, Mapping):
+        return False
+    payload = {k: v for k, v in envelope.items() if k != "signature"}
+    signature = envelope.get("signature")
+    if not isinstance(signature, str) or not isinstance(public_key, bytes) or len(public_key) != 32:
+        return False
+    try:
+        Ed25519PublicKey.from_public_bytes(public_key).verify(
+            base64.b64decode(signature, validate=True), canonical(payload))
+        return True
+    except (InvalidSignature, ValueError, TypeError):
+        return False

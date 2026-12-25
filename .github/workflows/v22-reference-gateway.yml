@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install cryptographic dependency
-        run: python -m pip install cryptography==44.0.2
+        run: python -m pip install cryptography==44.0.2 'PyJWT[crypto]==2.10.1'
       - name: Run reference gateway unit tests
         working-directory: prototype/v2.2_reference_gateway
         run: python -m unittest discover -s tests -v
