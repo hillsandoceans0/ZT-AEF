@@ -114,6 +114,43 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             replace(req, parameters={"amount": float("nan")})
 
+    def test_request_detaches_and_freezes_nested_input(self):
+        original = {"amount": {"value": 10}, "tags": ["approved"]}
+        req = ActionRequest("human-1", "agent-1", "transfer", "ledger-1", "ledger-api",
+                            original, {}, "op-freeze", "nonce-freeze", NOW - 1,
+                            NOW + 600, "policy-7", "LOW")
+        commitment = req.commitment()
+        original["amount"]["value"] = 999
+        original["tags"].append("changed")
+        self.assertEqual(req.commitment(), commitment)
+        self.assertEqual(req.parameters["amount"]["value"], 10)
+        with self.assertRaises(TypeError):
+            req.parameters["amount"]["value"] = 999
+        with self.assertRaises(AttributeError):
+            req.parameters["tags"].append("changed")
+
+    def test_nonce_cannot_be_reused_for_different_operation(self):
+        req, sink, _, _, gw, auth = setup()
+        gw.execute(req, (auth.approve("alice", req, NOW),), NOW, "ledger-api")
+        other = replace(req, operation_id="different-op", nonce=req.nonce)
+        approval = auth.approve("alice", other, NOW)
+        with self.assertRaisesRegex(Denied, "REPLAY_DETECTED"):
+            gw.execute(other, (approval,), NOW, "ledger-api")
+        self.assertEqual(len(sink.effects), 1)
+
+    def test_adapter_exception_returns_unknown_and_is_audited(self):
+        class RaisingResource:
+            def execute(self, request, idempotency_key):
+                raise TimeoutError("response lost after dispatch")
+        req, _, replay, audit, _, auth = setup()
+        gw = ReferenceGateway(POLICY, KEYS, b"capability-key", replay, audit, RaisingResource())
+        result, _ = gw.execute(req, (auth.approve("alice", req, NOW),), NOW, "ledger-api")
+        self.assertEqual(result, Outcome.UNKNOWN)
+        self.assertEqual(audit.events[-1]["event"]["outcome"], "UNKNOWN")
+        self.assertEqual(audit.events[-1]["event"]["adapter_exception_class"], "TimeoutError")
+        with self.assertRaisesRegex(Denied, "REPLAY_DETECTED"):
+            gw.execute(req, (auth.approve("alice", req, NOW),), NOW, "ledger-api")
+
 
 if __name__ == "__main__":
     unittest.main()
