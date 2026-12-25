@@ -32,15 +32,16 @@ services:
       timeout: 2s
       retries: 15
   approval_authority:
-    image: python:3.12-slim
+    image: ztaef-crypto:local
+    build: .
     command: ["python","/app/approval_authority_service.py"]
     environment:
-      RESOURCE_AUTHORIZATION_KEY: ${RESOURCE_AUTHORIZATION_KEY:-demo-resource-verification-key-change-me}
+      ISSUER_PRIVATE_KEY: ${ISSUER_PRIVATE_KEY:-TExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEw=}
+      APPROVER_ALICE_PUBLIC_KEY: ${APPROVER_ALICE_PUBLIC_KEY:-QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=}
+      APPROVER_BOB_PUBLIC_KEY: ${APPROVER_BOB_PUBLIC_KEY:-GX9rI+FshTLGq8g4+s1ep4m+DHaykgM0A5v6iz02jWE=}
+      APPROVER_CAROL_PUBLIC_KEY: ${APPROVER_CAROL_PUBLIC_KEY:-zxs36F3ACu6U8QEIs38VHio3s64qDK53Uh+DSI25xNc=}
       APPROVAL_POLICY_VERSION: policy-dynamic-1
       DECISION_URL: http://approval_decisions:8092
-      APPROVER_ALICE_KEY: ${APPROVER_ALICE_KEY:-demo-alice-key}
-      APPROVER_BOB_KEY: ${APPROVER_BOB_KEY:-demo-bob-key}
-      APPROVER_CAROL_KEY: ${APPROVER_CAROL_KEY:-demo-carol-key}
     volumes:
       - ./approval_authority_service.py:/app/approval_authority_service.py:ro
       - ./dynamic_approval.py:/app/dynamic_approval.py:ro
@@ -55,13 +56,11 @@ services:
       timeout: 2s
       retries: 15
   approval_probe:
-    image: python:3.12-slim
+    image: ztaef-crypto:local
+    build: .
     command: ["python","/app/approval_probe.py"]
     environment:
       DECISION_URL: http://approval_decisions:8092/submit
-      APPROVER_ALICE_KEY: ${APPROVER_ALICE_KEY:-demo-alice-key}
-      APPROVER_BOB_KEY: ${APPROVER_BOB_KEY:-demo-bob-key}
-      APPROVER_CAROL_KEY: ${APPROVER_CAROL_KEY:-demo-carol-key}
     volumes:
       - ./approval_probe.py:/app/approval_probe.py:ro
       - ./dynamic_approval.py:/app/dynamic_approval.py:ro
@@ -71,10 +70,11 @@ services:
     read_only: true
     security_opt: [no-new-privileges:true]
   resource:
-    image: python:3.12-slim
+    image: ztaef-crypto:local
+    build: .
     command: ["python", "/app/resource_service.py"]
     environment:
-      RESOURCE_AUTHORIZATION_KEY: ${RESOURCE_AUTHORIZATION_KEY:-demo-resource-verification-key-change-me}
+      ISSUER_PUBLIC_KEY: ${ISSUER_PUBLIC_KEY:-knMI9T1nZVA9K2TBA6tapHIGqzlQLP6PmEQv21QxALc=}
       RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
       MONITOR_URL: http://monitor:8090
     volumes:
