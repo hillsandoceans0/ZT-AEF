@@ -23,7 +23,6 @@ services:
     command: ["python", "/app/gateway_service.py"]
     environment:
       RESOURCE_SHARED_TOKEN: ${RESOURCE_SHARED_TOKEN:-demo-resource-secret}
-      DEMO_OPERATOR_APPROVAL: ${DEMO_OPERATOR_APPROVAL:-demo-human-approval}
       RESOURCE_URL: http://resource:8081/write
     volumes:
       - ./gateway_service.py:/app/gateway_service.py:ro
