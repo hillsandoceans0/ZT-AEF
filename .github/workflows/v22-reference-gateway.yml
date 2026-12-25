@@ -26,3 +26,17 @@ jobs:
       - name: Run reference gateway tests
         working-directory: prototype/v2.2_reference_gateway
         run: python -m unittest discover -s tests -v
+
+  network-path-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated resource-path probe
+        run: |
+          cd prototype/v2.2_reference_gateway/network_isolation
+          docker compose up --abort-on-container-exit --exit-code-from agent_probe
+      - name: Tear down demo network
+        if: always()
+        run: |
+          cd prototype/v2.2_reference_gateway/network_isolation
+          docker compose down -v
