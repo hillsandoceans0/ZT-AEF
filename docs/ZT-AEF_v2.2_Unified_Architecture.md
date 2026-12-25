@@ -398,3 +398,14 @@ The network-isolation experiment now includes an adversarial probe attached to t
 A live monitor service now receives and correlates three signed event types: agent intent, PEP authorization, and resource effect receipt. Correlation is by operation ID and exact request digest. The agent-side integration probe requires the monitor to report a consistent three-source result before the experiment passes. The PEP does not dispatch if it cannot record its authorization event. If the resource effect occurs but receipt delivery fails, the resource reports an unresolved/UNKNOWN outcome rather than a clean success.
 
 **Scope and limitations:** the adversarial probe is a separate container with the same resource-network reachability as the gateway; it is not a process-level compromise of the gateway container. Monitor events and resource replay state are in-memory, HMAC keys are demonstration fixtures, and no active revocation or resource-side quarantine is yet triggered by monitor findings. Missing-event timeout detection, durable event transport, independent tamper-evident storage, telemetry-suppression attacks, monitor compromise, and bounded detection latency remain unverified. The test demonstrates the specified attack cases and successful correlation for one operation, not universal bypass prevention or production readiness.
+
+
+### Verification record for Sections 25–27
+
+The latest GitHub Actions pull-request run completed successfully:
+
+- Python suite: **34/34 tests passed** — https://github.com/hillsandoceans0/ZT-AEF/actions/runs/51797289448
+- Docker network-isolation, compromised-gateway-position, and live-monitor probe: **passed** — https://github.com/hillsandoceans0/ZT-AEF/actions/runs/51797289409
+- Probe output confirmed: direct agent DNS and known-IP paths blocked; missing, forged, and mutated authorization denied; one pre-issued resource artifact accepted once and replay denied; normal resource authorization verified; signed receipt delivered; live monitor state `CONSISTENT` with `quarantined=false`.
+
+The adversarial test's first accepted use is intentional: it demonstrates that possession of a valid pre-issued artifact permits its one authorized use, while the resource rejects a second use. This does not prove the artifact cannot be stolen or used once by an attacker. Preventing unauthorized first use still depends on correct artifact issuance, custody, audience, exact request binding, and the surrounding approval process.
