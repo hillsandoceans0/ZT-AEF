@@ -1,7 +1,7 @@
-"""Adversarial resource probe using a deliberately pre-issued test artifact.
+"""Adversarial resource probe using a deliberately pre-issued Ed25519 artifact.
 
-The probe has no authorization key. A valid first-use artifact is accepted by
-design; subsequent replay is rejected. This explicitly tests first-use theft risk.
+The probe has no authorization or approver private key. A valid first-use
+artifact is accepted by design; subsequent replay is rejected.
 """
 import json, os
 from urllib.error import HTTPError
@@ -21,7 +21,7 @@ TOKEN={"payload":{
  "request_digest":"7be9ca1806a519afba8a3e258117a2f9d3aad613876cee2eaec0fe373f346486",
  "policy_version":"policy-dynamic-1","approver_ids":["alice"],
  "issued_at":1760000000,"expires_at":4102444800},
- "signature":"ac0292e6fba149e18dd38954ed3d786ca12e55029d04ae57c74d5c7bfcb93a00"}
+ "signature":"vAytUQtkjk+s0VYYJCb4FDLhEJPsYL5Y2tQeDwy19gV5Za+Esx39RFcPJD1ALpCbVaXCFl1ueY0oi3nTkEnhCQ=="}
 
 def post(body, token_marker="omit"):
     headers={"Content-Type":"application/json"}
@@ -38,7 +38,7 @@ def expect(label,actual,expected):
     if actual!=expected: raise SystemExit(f"FAIL {label}: expected HTTP {expected}, received {actual}")
 def main():
     missing,_=post(BODY); expect("missing authorization",missing,403)
-    forged={**TOKEN,"signature":"0"*64}
+    forged={**TOKEN,"signature":"A"*88}
     forged_status,_=post(BODY,forged); expect("forged authorization",forged_status,403)
     changed={**BODY,"parameters":{"record":{"message":"MUTATED"}}}
     changed_status,_=post(changed,TOKEN); expect("mutated request",changed_status,403)
@@ -47,8 +47,9 @@ def main():
     accepted,_=post(BODY,TOKEN); expect("pre-issued valid artifact",accepted,200)
     replay,_=post(BODY,TOKEN); expect("replayed artifact",replay,409)
     print(json.dumps({"probe":"compromised-gateway-network-position",
-      "authorization_key_available":False,"missing_artifact":"DENIED",
-      "forged_artifact":"DENIED","mutated_request":"DENIED","wrong_audience":"DENIED",
+      "authorization_private_key_available":False,"approver_private_keys_available":False,
+      "missing_artifact":"DENIED","forged_artifact":"DENIED",
+      "mutated_request":"DENIED","wrong_audience":"DENIED",
       "first_use_of_preissued_artifact":"ACCEPTED_BY_DESIGN",
       "second_use_of_same_artifact":"REPLAY_DENIED"},sort_keys=True))
 if __name__=="__main__": main()
