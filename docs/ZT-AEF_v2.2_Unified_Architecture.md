@@ -362,3 +362,12 @@ A monitor compares these streams and raises a discrepancy when, for example:
 - Monitor configuration, trust roots, and alert-routing changes are themselves privileged, approved, and audited operations.
 
 These invariants make self-monitoring operationally useful while preserving the separation between intelligence, observation, and authority.
+
+
+## 24. Discrepancy-monitor prototype status
+
+A first deterministic monitor prototype is available at prototype/v2.2_reference_gateway/discrepancy_monitor.py. It compares three separately signed evidence roles—agent intent, PEP authorization, and resource-side effect—and checks operation identity, request-digest agreement, source signature, freshness, expected event type/outcome, and missing or duplicate sources. A discrepancy quarantines the operation identifier pending an explicit independent-reconciliation action.
+
+The initial CI run executed **24 unit tests successfully**: the 16 reference-gateway tests and 8 discrepancy-monitor tests. The monitor tests cover consistent evidence, missing PEP evidence, request-digest disagreement, tampered evidence, a resource effect paired with a PEP denial, stale telemetry, duplicate sources, and guarded quarantine release. CI run: https://github.com/hillsandoceans0/ZT-AEF/actions/runs/51724697648
+
+This is a first executable detector, not a live independent sensor network. Source HMAC keys are demonstration fixtures; key separation and provenance are assumed, not established by the prototype. Quarantine is an in-process state and does not itself block the resource. The monitor does not yet consume real gateway/resource event streams, enforce resource-side containment, persist findings, measure detection latency, or test common-mode compromise and telemetry suppression. The PEP remains the preventive boundary. These limitations must be resolved before any production security claim.
