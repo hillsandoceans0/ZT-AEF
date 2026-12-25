@@ -1,25 +1,35 @@
 """Minimal PEP proxy. Demo-only fixed operator approval is held outside the agent."""
-import hmac
+import hashlib
 import json
 import os
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 
 RESOURCE_URL = os.environ.get("RESOURCE_URL", "http://resource:8081/write")
 RESOURCE_TOKEN = os.environ["RESOURCE_SHARED_TOKEN"]
-OPERATOR_APPROVAL = os.environ["DEMO_OPERATOR_APPROVAL"]
+APPROVED_BODY = json.dumps({"operation_id": "demo-op-001", "action": "write",
+                            "record": {"message": "authorized via PEP"}},
+                           sort_keys=True, separators=(",", ":")).encode()
+used = set()
+lock = threading.Lock()
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/execute":
             self.send_error(404)
             return
-        supplied = self.headers.get("X-Demo-Operator-Approval", "")
-        if not hmac.compare_digest(supplied, OPERATOR_APPROVAL):
-            self.send_error(403, "human approval required")
-            return
         size = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(size) or b"{}"
+        # A fixed, out-of-band approved request fixture; not a live approval system.
+        if body != APPROVED_BODY:
+            self.send_error(403, "request is outside the pre-approved fixture")
+            return
+        with lock:
+            if "demo-op-001" in used:
+                self.send_error(409, "operation already consumed")
+                return
+            used.add("demo-op-001")
         try:
             request = Request(RESOURCE_URL, data=body, method="POST",
                               headers={"Content-Type": "application/json",
