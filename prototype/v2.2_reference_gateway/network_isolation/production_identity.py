@@ -44,15 +44,41 @@ class OIDCConfig:
     jwks_url: str
     allowed_acr: frozenset[str]
     required_amr: frozenset[str] = frozenset({"webauthn"})
+    required_amr_any: frozenset[str] = frozenset()
+    expected_token_use: str | None = None
     max_auth_age_seconds: int = 300
     leeway_seconds: int = 30
     algorithms: tuple[str, ...] = ("RS256", "ES256")
 
+    @classmethod
+    def amazon_cognito(cls, *, region: str, user_pool_id: str, app_client_id: str,
+                        max_auth_age_seconds: int = 300):
+        """Build a strict Cognito User Pool ID-token policy.
+
+        Cognito ACR level 3 is passkey-capable; AMR must independently show
+        a platform (swk) or roaming (hwk) passkey. Password+OTP alone is not enough.
+        """
+        if not all(isinstance(v, str) and v for v in (region, user_pool_id, app_client_id)):
+            raise ValueError("COGNITO_REGION_POOL_AND_APP_CLIENT_REQUIRED")
+        issuer = f"https://cognito-idp.{region}.amazonaws.com/{user_pool_id}"
+        return cls(
+            issuer=issuer,
+            audience=app_client_id,
+            jwks_url=f"{issuer}/.well-known/jwks.json",
+            allowed_acr=frozenset({"urn:cognito:loa:3"}),
+            required_amr=frozenset(),
+            required_amr_any=frozenset({"swk", "hwk"}),
+            expected_token_use="id",
+            max_auth_age_seconds=max_auth_age_seconds,
+        )
+
     def __post_init__(self):
         if not self.issuer or not self.audience or not self.jwks_url:
             raise ValueError("OIDC_ISSUER_AUDIENCE_AND_JWKS_REQUIRED")
-        if not self.allowed_acr or not self.required_amr:
+        if not self.allowed_acr or not (self.required_amr or self.required_amr_any):
             raise ValueError("PHISHING_RESISTANT_ASSURANCE_REQUIRED")
+        if self.expected_token_use not in (None, "id", "access"):
+            raise ValueError("INVALID_EXPECTED_TOKEN_USE")
         if self.max_auth_age_seconds <= 0 or self.leeway_seconds < 0:
             raise ValueError("INVALID_OIDC_TIME_POLICY")
         if not set(self.algorithms).issubset({"RS256", "ES256"}):
@@ -87,11 +113,15 @@ class OIDCVerifier:
             raise IdentityBoundaryError("OIDC_SUBJECT_INVALID")
         if not isinstance(claims.get("jti"), str) or not claims["jti"] or len(claims["jti"]) > 512:
             raise IdentityBoundaryError("OIDC_TOKEN_ID_INVALID")
+        if self.config.expected_token_use and claims.get("token_use") != self.config.expected_token_use:
+            raise IdentityBoundaryError("OIDC_TOKEN_USE_INVALID")
         acr = claims.get("acr")
         if not isinstance(acr, str) or acr not in self.config.allowed_acr:
             raise IdentityBoundaryError("OIDC_ASSURANCE_LEVEL_INSUFFICIENT")
         amr = claims.get("amr")
         if not isinstance(amr, list) or not self.config.required_amr.issubset(set(amr)):
+            raise IdentityBoundaryError("PHISHING_RESISTANT_AUTHENTICATION_REQUIRED")
+        if self.config.required_amr_any and not self.config.required_amr_any.intersection(amr):
             raise IdentityBoundaryError("PHISHING_RESISTANT_AUTHENTICATION_REQUIRED")
 
         now = int(self.clock())
@@ -308,18 +338,28 @@ class AwsKmsEd25519Provider:
     def __init__(self, kms_client):
         self.client = kms_client
 
+    @classmethod
+    def from_default_aws_credentials(cls, region_name: str | None = None):
+        """Use the AWS SDK credential chain (prefer workload IAM roles)."""
+        import boto3
+        return cls(boto3.client("kms", region_name=region_name))
+
     def sign(self, kms_key_id: str, message: bytes) -> bytes:
         result = self.client.sign(KeyId=kms_key_id, Message=message,
-                                  MessageType="RAW", SigningAlgorithm="EDDSA")
+                                  MessageType="RAW", SigningAlgorithm="ED25519_SHA_512")
         return result["Signature"]
 
     def public_key(self, kms_key_id: str) -> bytes:
         from cryptography.hazmat.primitives import serialization
+        metadata = self.client.describe_key(KeyId=kms_key_id).get("KeyMetadata", {})
         result = self.client.get_public_key(KeyId=kms_key_id)
-        if (result.get("KeySpec") != "ECC_EDWARDS_ED25519"
+        if (metadata.get("KeySpec") != "ECC_NIST_EDWARDS25519"
+                or metadata.get("KeyUsage") != "SIGN_VERIFY"
+                or metadata.get("KeyState") != "Enabled"
+                or "ED25519_SHA_512" not in metadata.get("SigningAlgorithms", [])
+                or result.get("KeySpec") != "ECC_NIST_EDWARDS25519"
                 or result.get("KeyUsage") != "SIGN_VERIFY"
-                or result.get("KeyState") != "Enabled"
-                or "EDDSA" not in result.get("SigningAlgorithms", [])):
+                or "ED25519_SHA_512" not in result.get("SigningAlgorithms", [])):
             raise IdentityBoundaryError("KMS_KEY_MUST_BE_ENABLED_ED25519_SIGNING_KEY")
         key = serialization.load_der_public_key(result["PublicKey"])
         raw = key.public_bytes(serialization.Encoding.Raw,

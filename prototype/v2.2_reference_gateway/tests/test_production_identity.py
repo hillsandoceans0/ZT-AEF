@@ -62,6 +62,57 @@ class OIDCTests(unittest.TestCase):
     def test_valid_recent_phishing_resistant_token_passes(self):
         self.assertEqual(self.verifier.verify(self.token())["sub"], "subject-123")
 
+    def test_cognito_policy_requires_id_token_and_passkey_amr(self):
+        config = OIDCConfig.amazon_cognito(region="ap-south-1", user_pool_id="ap-south-1_Example", app_client_id="client-123")
+        self.assertEqual(config.issuer, "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Example")
+        self.assertEqual(config.expected_token_use, "id")
+        self.assertEqual(config.allowed_acr, frozenset({"urn:cognito:loa:3"}))
+        self.assertEqual(config.required_amr_any, frozenset({"swk", "hwk"}))
+
+    def test_cognito_passkey_id_token_is_accepted(self):
+        config = OIDCConfig.amazon_cognito(
+            region="ap-south-1", user_pool_id="ap-south-1_Example",
+            app_client_id="client-123")
+        verifier = OIDCVerifier(config, jwks_client=FakeJwks(self.private.public_key()),
+                                clock=lambda: NOW)
+        token = jwt.encode({
+            "iss": config.issuer, "aud": "client-123", "sub": "cognito-subject",
+            "iat": NOW - 10, "exp": NOW + 300, "auth_time": NOW - 20,
+            "jti": "cognito-jti", "token_use": "id",
+            "acr": "urn:cognito:loa:3", "amr": ["swk"],
+        }, self.private, algorithm="RS256")
+        self.assertEqual(verifier.verify(token)["sub"], "cognito-subject")
+
+    def test_cognito_password_otp_does_not_satisfy_passkey_policy(self):
+        config = OIDCConfig.amazon_cognito(
+            region="ap-south-1", user_pool_id="ap-south-1_Example",
+            app_client_id="client-123")
+        verifier = OIDCVerifier(config, jwks_client=FakeJwks(self.private.public_key()),
+                                clock=lambda: NOW)
+        token = jwt.encode({
+            "iss": config.issuer, "aud": "client-123", "sub": "cognito-subject",
+            "iat": NOW - 10, "exp": NOW + 300, "auth_time": NOW - 20,
+            "jti": "cognito-jti", "token_use": "id",
+            "acr": "urn:cognito:loa:3", "amr": ["pwd", "sms", "mfa"],
+        }, self.private, algorithm="RS256")
+        with self.assertRaisesRegex(IdentityBoundaryError, "PHISHING_RESISTANT"):
+            verifier.verify(token)
+
+    def test_cognito_access_token_cannot_be_used_as_id_token(self):
+        config = OIDCConfig.amazon_cognito(
+            region="ap-south-1", user_pool_id="ap-south-1_Example",
+            app_client_id="client-123")
+        verifier = OIDCVerifier(config, jwks_client=FakeJwks(self.private.public_key()),
+                                clock=lambda: NOW)
+        token = jwt.encode({
+            "iss": config.issuer, "aud": "client-123", "sub": "cognito-subject",
+            "iat": NOW - 10, "exp": NOW + 300, "auth_time": NOW - 20,
+            "jti": "cognito-jti", "token_use": "access",
+            "acr": "urn:cognito:loa:3", "amr": ["hwk"],
+        }, self.private, algorithm="RS256")
+        with self.assertRaisesRegex(IdentityBoundaryError, "TOKEN_USE_INVALID"):
+            verifier.verify(token)
+
     def test_wrong_issuer_denied(self):
         with self.assertRaisesRegex(IdentityBoundaryError, "OIDC_TOKEN_INVALID"):
             self.verifier.verify(self.token(iss="https://attacker.invalid/"))
@@ -148,11 +199,14 @@ class KmsAdapterTests(unittest.TestCase):
                 self.sign_args = kwargs
                 return {"Signature": private.sign(kwargs["Message"])}
             def get_public_key(self, **kwargs):
-                return {"KeySpec": "ECC_EDWARDS_ED25519", "KeyUsage": "SIGN_VERIFY", "KeyState": "Enabled", "SigningAlgorithms": ["EDDSA"], "PublicKey": der}
+                return {"KeySpec": "ECC_NIST_EDWARDS25519", "KeyUsage": "SIGN_VERIFY", "SigningAlgorithms": ["ED25519_SHA_512"], "PublicKey": der}
+            def describe_key(self, **kwargs):
+                return {"KeyMetadata": {"KeySpec": "ECC_NIST_EDWARDS25519", "KeyUsage": "SIGN_VERIFY", "KeyState": "Enabled", "SigningAlgorithms": ["ED25519_SHA_512"]}}
+
         client = FakeKms()
         adapter = AwsKmsEd25519Provider(client)
         signature = adapter.sign("kms-key", b"payload")
-        self.assertEqual(client.sign_args["SigningAlgorithm"], "EDDSA")
+        self.assertEqual(client.sign_args["SigningAlgorithm"], "ED25519_SHA_512")
         self.assertEqual(adapter.public_key("kms-key"), private.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw))
         private.public_key().verify(signature, b"payload")
