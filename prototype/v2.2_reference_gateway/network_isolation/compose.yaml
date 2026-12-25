@@ -31,23 +31,44 @@ services:
       interval: 2s
       timeout: 2s
       retries: 15
+  identity_registry:
+    image: ztaef-crypto:local
+    build: .
+    command: ["python","/app/identity_registry_service.py"]
+    environment:
+      IDENTITY_REGISTRY_PRIVATE_KEY: ${IDENTITY_REGISTRY_PRIVATE_KEY:-Xl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl4=}
+      IDENTITY_ALICE_PUBLIC_KEY: ${APPROVER_ALICE_PUBLIC_KEY:-QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=}
+      IDENTITY_BOB_PUBLIC_KEY: ${APPROVER_BOB_PUBLIC_KEY:-GX9rI+FshTLGq8g4+s1ep4m+DHaykgM0A5v6iz02jWE=}
+      IDENTITY_CAROL_PUBLIC_KEY: ${APPROVER_CAROL_PUBLIC_KEY:-zxs36F3ACu6U8QEIs38VHio3s64qDK53Uh+DSI25xNc=}
+    volumes:
+      - ./identity_registry_service.py:/app/identity_registry_service.py:ro
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+    networks: [approval_admin_net]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8093),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
   approval_authority:
     image: ztaef-crypto:local
     build: .
     command: ["python","/app/approval_authority_service.py"]
     environment:
       ISSUER_PRIVATE_KEY: ${ISSUER_PRIVATE_KEY:-TExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEw=}
-      APPROVER_ALICE_PUBLIC_KEY: ${APPROVER_ALICE_PUBLIC_KEY:-QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=}
-      APPROVER_BOB_PUBLIC_KEY: ${APPROVER_BOB_PUBLIC_KEY:-GX9rI+FshTLGq8g4+s1ep4m+DHaykgM0A5v6iz02jWE=}
-      APPROVER_CAROL_PUBLIC_KEY: ${APPROVER_CAROL_PUBLIC_KEY:-zxs36F3ACu6U8QEIs38VHio3s64qDK53Uh+DSI25xNc=}
+      IDENTITY_REGISTRY_URL: http://identity_registry:8093
+      IDENTITY_REGISTRY_PUBLIC_KEY: ${IDENTITY_REGISTRY_PUBLIC_KEY:-gUZkDwJJOvT7xU/jM4jnXcLJN64LdyfMKyr7G3UZmj4=}
       APPROVAL_POLICY_VERSION: policy-dynamic-1
       DECISION_URL: http://approval_decisions:8092
     volumes:
       - ./approval_authority_service.py:/app/approval_authority_service.py:ro
       - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+      - ./identity_verification.py:/app/identity_verification.py:ro
     networks: [gateway_auth_net,approval_admin_net]
     depends_on:
       approval_decisions: {condition: service_healthy}
+      identity_registry: {condition: service_healthy}
     read_only: true
     security_opt: [no-new-privileges:true]
     healthcheck:
