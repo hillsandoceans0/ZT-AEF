@@ -1,10 +1,10 @@
-"""Protected resource with independent authorization and replay verification."""
+"""Protected resource verifies Ed25519 authorization and rejects replay."""
 import hashlib, hmac, json, os, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
-from dynamic_approval import canonical, verify_dynamic_resource_artifact, ApprovalDenied
+from dynamic_approval import canonical, decode_key, verify_dynamic_resource_artifact
 
-AUTH_KEY=os.environ["RESOURCE_AUTHORIZATION_KEY"].encode()
+ISSUER_PUBLIC_KEY=decode_key(os.environ["ISSUER_PUBLIC_KEY"])
 RECEIPT_KEY=os.environ["RESOURCE_RECEIPT_KEY"].encode()
 MONITOR_URL=os.environ.get("MONITOR_URL","http://monitor:8090")
 used=set(); sequence=0; lock=threading.Lock()
@@ -24,8 +24,8 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers.get("Content-Length","0"))
             body=json.loads(self.rfile.read(size) or b"{}")
             token=json.loads(self.headers.get("X-Resource-Authorization","null"))
-            auth=verify_dynamic_resource_artifact(token,body,AUTH_KEY)
-        except (ValueError,TypeError,ApprovalDenied) as exc:
+            auth=verify_dynamic_resource_artifact(token,body,ISSUER_PUBLIC_KEY)
+        except (ValueError,TypeError,PermissionError) as exc:
             self.send_error(403,str(exc)); return
         global sequence
         with lock:
