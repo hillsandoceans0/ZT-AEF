@@ -26,6 +26,21 @@ def valid_mac(key: bytes, value: Any, signature: str) -> bool:
     return isinstance(signature, str) and hmac.compare_digest(sign(key, value), signature)
 
 
+class FrozenDict(dict):
+    """JSON-compatible immutable mapping used to freeze request inputs."""
+    def _immutable(self, *args, **kwargs):
+        raise TypeError("request data is immutable after construction")
+    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = __ior__ = _immutable
+
+
+def freeze_json(value):
+    if isinstance(value, dict):
+        return FrozenDict({k: freeze_json(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(freeze_json(v) for v in value)
+    return value
+
+
 class Denied(PermissionError):
     pass
 
@@ -59,10 +74,21 @@ class ActionRequest:
                 raise ValueError(f"{name} must be non-empty")
         if self.expires_at <= self.issued_at:
             raise ValueError("expiry must follow issue time")
-        canonical(asdict(self))
+        # Validate and detach caller-owned objects, then freeze nested request data.
+        params = json.loads(canonical(self.parameters))
+        context = json.loads(canonical(self.context))
+        object.__setattr__(self, "parameters", freeze_json(params))
+        object.__setattr__(self, "context", freeze_json(context))
 
     def commitment(self) -> str:
-        return digest(asdict(self))
+        return digest({
+            "principal": self.principal, "agent": self.agent, "action": self.action,
+            "resource": self.resource, "audience": self.audience,
+            "parameters": self.parameters, "context": self.context,
+            "operation_id": self.operation_id, "nonce": self.nonce,
+            "issued_at": self.issued_at, "expires_at": self.expires_at,
+            "policy_version": self.policy_version, "impact_tier": self.impact_tier,
+        })
 
 
 @dataclass(frozen=True)
@@ -250,8 +276,21 @@ class ReferenceGateway:
             self.deny("REPLAY_COORDINATOR_UNAVAILABLE", request)
         if not accepted:
             self.deny("REPLAY_DETECTED", request)
-        outcome = self.resource.execute(request, request.operation_id)
-        self.audit.append({"event": "EXECUTION_OUTCOME", "operation_id": request.operation_id,
-                           "request_digest": request.commitment(), "outcome": outcome.value,
-                           "approval_count": len(approvals), "impact_tier": request.impact_tier})
+        # A transport/adapter exception does not prove that no external effect occurred.
+        # Preserve the consumed nonce and report UNKNOWN; never retry automatically.
+        try:
+            outcome = self.resource.execute(request, request.operation_id)
+            if not isinstance(outcome, Outcome):
+                outcome = Outcome.UNKNOWN
+        except Exception as exc:
+            outcome = Outcome.UNKNOWN
+            failure_class = type(exc).__name__
+        else:
+            failure_class = None
+        event = {"event": "EXECUTION_OUTCOME", "operation_id": request.operation_id,
+                 "request_digest": request.commitment(), "outcome": outcome.value,
+                 "approval_count": len(approvals), "impact_tier": request.impact_tier}
+        if failure_class:
+            event["adapter_exception_class"] = failure_class
+        self.audit.append(event)
         return outcome, cap
