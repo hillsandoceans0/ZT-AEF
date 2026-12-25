@@ -17,6 +17,26 @@ services:
       interval: 2s
       timeout: 2s
       retries: 15
+  approval_authority:
+    image: python:3.12-slim
+    command: ["python","/app/approval_authority_service.py"]
+    environment:
+      RESOURCE_AUTHORIZATION_KEY: ${RESOURCE_AUTHORIZATION_KEY:-demo-resource-verification-key-change-me}
+      APPROVAL_POLICY_VERSION: policy-dynamic-1
+      APPROVER_ALICE_KEY: ${APPROVER_ALICE_KEY:-demo-alice-key}
+      APPROVER_BOB_KEY: ${APPROVER_BOB_KEY:-demo-bob-key}
+      APPROVER_CAROL_KEY: ${APPROVER_CAROL_KEY:-demo-carol-key}
+    volumes:
+      - ./approval_authority_service.py:/app/approval_authority_service.py:ro
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+    networks: [agent_net]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8091),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
   resource:
     image: python:3.12-slim
     command: ["python", "/app/resource_service.py"]
@@ -26,7 +46,7 @@ services:
       MONITOR_URL: http://monitor:8090
     volumes:
       - ./resource_service.py:/app/resource_service.py:ro
-      - ./resource_authorization.py:/app/resource_authorization.py:ro
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
     networks:
       resource_net:
         ipv4_address: 172.30.0.10
@@ -44,6 +64,7 @@ services:
     command: ["python","/app/gateway_service.py"]
     environment:
       RESOURCE_URL: http://resource:8081/write
+      AUTHORITY_URL: http://approval_authority:8091/authorize
       MONITOR_URL: http://monitor:8090
       PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
     volumes:
@@ -52,6 +73,7 @@ services:
     depends_on:
       resource: {condition: service_healthy}
       monitor: {condition: service_healthy}
+      approval_authority: {condition: service_healthy}
     read_only: true
     security_opt: [no-new-privileges:true]
     healthcheck:
