@@ -1,4 +1,6 @@
-import unittest, hashlib, hmac
+import unittest, hashlib, hmac, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'network_isolation'))
 from resource_authorization import AuthorizationError, canonical, request_digest, verify_resource_authorization
 KEY=b"resource-verification-test-key"; NOW=1800000000
 BODY={"operation_id":"op-1","action":"write","record":{"value":7}}
