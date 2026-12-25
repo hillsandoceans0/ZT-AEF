@@ -1,20 +1,16 @@
-"""Approval issuer: consumes independently submitted decisions; never self-approves.
-
-This isolated prototype uses deterministic HMAC test identities, not human identity
-proof or production-grade asymmetric signatures.
-"""
+"""Approval issuer: validates independently submitted Ed25519 decisions."""
 import json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
-from dynamic_approval import Approval, ApprovalPolicy, ApprovalDenied, issue_resource_artifact
+from dynamic_approval import Approval, ApprovalPolicy, decode_key, issue_resource_artifact
 
-RESOURCE_KEY=os.environ["RESOURCE_AUTHORIZATION_KEY"].encode()
 DECISION_URL=os.environ.get("DECISION_URL","http://approval_decisions:8092")
+ISSUER_PRIVATE_KEY=decode_key(os.environ["ISSUER_PRIVATE_KEY"])
 APPROVER_KEYS={
-    "alice": os.environ.get("APPROVER_ALICE_KEY","demo-alice-key").encode(),
-    "bob": os.environ.get("APPROVER_BOB_KEY","demo-bob-key").encode(),
-    "carol": os.environ.get("APPROVER_CAROL_KEY","demo-carol-key").encode(),
+    "alice": decode_key(os.environ["APPROVER_ALICE_PUBLIC_KEY"]),
+    "bob": decode_key(os.environ["APPROVER_BOB_PUBLIC_KEY"]),
+    "carol": decode_key(os.environ["APPROVER_CAROL_PUBLIC_KEY"]),
 }
 POLICY=ApprovalPolicy(os.environ.get("APPROVAL_POLICY_VERSION","policy-dynamic-1"),
     frozenset(APPROVER_KEYS), frozenset({"bob","carol"}),
@@ -22,12 +18,14 @@ POLICY=ApprovalPolicy(os.environ.get("APPROVAL_POLICY_VERSION","policy-dynamic-1
 
 def fetch_decisions(request):
     from urllib.parse import quote
-    url=DECISION_URL+"/decision/"+quote(__import__("hashlib").sha256(
-        __import__("json").dumps(request,sort_keys=True,separators=(",",":"),
-        ensure_ascii=False,allow_nan=False).encode()).hexdigest())
+    from dynamic_approval import digest
+    url=DECISION_URL+"/decision/"+quote(digest(request))
     req=Request(url,method="GET")
     with urlopen(req,timeout=3) as response:
-        return json.loads(response.read())
+        result=json.loads(response.read())
+    if result.get("request_digest") != digest(request):
+        raise PermissionError("DECISION_REQUEST_DIGEST_MISMATCH")
+    return result
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
@@ -37,23 +35,22 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers.get("Content-Length","0"))
             request=json.loads(self.rfile.read(size) or b"{}")
             now=int(time.time())
-            if not isinstance(request,dict): raise ApprovalDenied("REQUEST_MUST_BE_OBJECT")
-            if request.get("audience")!="demo-resource": raise ApprovalDenied("AUDIENCE_MISMATCH")
-            if request.get("policy_version")!=POLICY.version: raise ApprovalDenied("POLICY_VERSION_MISMATCH")
-            # Decision service is on a separate admin-only network. Missing decisions fail closed.
+            if not isinstance(request,dict): raise PermissionError("REQUEST_MUST_BE_OBJECT")
+            if request.get("audience")!="demo-resource": raise PermissionError("AUDIENCE_MISMATCH")
+            if request.get("policy_version")!=POLICY.version: raise PermissionError("POLICY_VERSION_MISMATCH")
             decision_set=fetch_decisions(request)
             approvals=tuple(Approval(**item) for item in decision_set.get("approvals",[]))
             approved=POLICY.validate(request,approvals,APPROVER_KEYS,now=now)
-            token=issue_resource_artifact(request,approved,RESOURCE_KEY,now=now,ttl=120)
+            token=issue_resource_artifact(request,approved,ISSUER_PRIVATE_KEY,now=now,ttl=120)
             body=json.dumps({"authorization":token,"approvers":list(approved)},sort_keys=True).encode()
             self.send_response(200)
-        except HTTPError as exc:
+        except HTTPError:
             body=json.dumps({"error":"INDEPENDENT_APPROVALS_NOT_FOUND"}).encode()
             self.send_response(403)
-        except (ValueError,TypeError,KeyError,ApprovalDenied) as exc:
+        except (ValueError,TypeError,KeyError,PermissionError) as exc:
             body=json.dumps({"error":str(exc)}).encode()
             self.send_response(403)
-        except Exception as exc:
+        except Exception:
             body=json.dumps({"error":"APPROVAL_DECISION_SERVICE_UNAVAILABLE"}).encode()
             self.send_response(503)
         self.send_header("Content-Type","application/json")
