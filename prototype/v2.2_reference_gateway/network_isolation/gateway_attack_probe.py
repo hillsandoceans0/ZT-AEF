@@ -13,7 +13,7 @@ BODY={"operation_id":"gateway-compromise-probe-001","action":"write",
 TOKEN={"payload":{
  "issuer":"ztaef-demo-approval-authority","audience":"demo-resource",
  "operation_id":"gateway-compromise-probe-001",
- "request_digest":"6d4ad97b2158a539a353fc3e043569403791908ea87b414c0bee5fb8b",
+ "request_digest":"6d4ad97b2158a539b2bf549a353fc3e043569403791908ea87b414c0bee5fb8b",
  "policy_version":"demo-policy-v1","expires_at":4102444800},
  "signature":"a06f718bd81a7361091fd435df379d2848d23f5a7ab9c7b2ed1f96e9ce779615"}
 
