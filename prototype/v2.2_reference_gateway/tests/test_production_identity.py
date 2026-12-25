@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "network_isolation"))
 from production_identity import (
     AwsKmsEd25519Provider, DurableIdentityRegistry, HumanApprovalService,
-    IdentityBoundaryError, OIDCConfig, OIDCVerifier, canonical,
+    IdentityBoundaryError, OIDCConfig, OIDCVerifier, canonical, verify_human_approval,
 )
 
 NOW = 1_900_000_000
@@ -53,7 +53,7 @@ class OIDCTests(unittest.TestCase):
     def token(self, **changes):
         claims = {
             "iss": ISSUER, "aud": AUDIENCE, "sub": "subject-123",
-            "iat": NOW - 10, "exp": NOW + 300, "auth_time": NOW - 20,
+            "iat": NOW - 10, "exp": NOW + 300, "auth_time": NOW - 20, "jti": "jti-123",
             "acr": ACR, "amr": ["webauthn", "mfa"],
         }
         claims.update(changes)
@@ -148,7 +148,7 @@ class KmsAdapterTests(unittest.TestCase):
                 self.sign_args = kwargs
                 return {"Signature": private.sign(kwargs["Message"])}
             def get_public_key(self, **kwargs):
-                return {"KeySpec": "ECC_EDWARDS_ED25519", "PublicKey": der}
+                return {"KeySpec": "ECC_EDWARDS_ED25519", "KeyUsage": "SIGN_VERIFY", "KeyState": "Enabled", "SigningAlgorithms": ["EDDSA"], "PublicKey": der}
         client = FakeKms()
         adapter = AwsKmsEd25519Provider(client)
         signature = adapter.sign("kms-key", b"payload")
@@ -186,6 +186,15 @@ class HumanApprovalTests(unittest.TestCase):
                          __import__("hashlib").sha256(canonical(request)).hexdigest())
         self.assertEqual(self.signer.calls[0][0], "kms-key-1")
         self.assertEqual(result["authentication_amr"], ["mfa", "webauthn"])
+        self.assertTrue(verify_human_approval(result, self.signer.public_key("kms-key-1")))
+        changed = dict(result)
+        changed["decision"] = "DENY"
+        self.assertFalse(verify_human_approval(changed, self.signer.public_key("kms-key-1")))
+
+    def test_same_oidc_token_cannot_approve_twice(self):
+        self.service.approve("Bearer signed-token", {"operation_id": "op-1"}, now=NOW)
+        with self.assertRaisesRegex(IdentityBoundaryError, "OIDC_TOKEN_REPLAYED"):
+            self.service.approve("Bearer signed-token", {"operation_id": "op-2"}, now=NOW)
 
     def test_missing_bearer_token_denied(self):
         with self.assertRaisesRegex(IdentityBoundaryError, "BEARER_TOKEN"):

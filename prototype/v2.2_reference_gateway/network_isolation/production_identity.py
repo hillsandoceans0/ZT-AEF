@@ -76,7 +76,7 @@ class OIDCVerifier:
                 token, signing_key, algorithms=list(self.config.algorithms),
                 audience=self.config.audience, issuer=self.config.issuer,
                 leeway=self.config.leeway_seconds,
-                options={"require": ["iss", "aud", "sub", "iat", "exp", "auth_time"],
+                options={"require": ["iss", "aud", "sub", "iat", "exp", "auth_time", "jti"],
                          "verify_iat": False, "verify_exp": False, "verify_nbf": False},
             )
         except Exception as exc:
@@ -85,6 +85,8 @@ class OIDCVerifier:
         subject = claims.get("sub")
         if not isinstance(subject, str) or not subject or len(subject) > 512:
             raise IdentityBoundaryError("OIDC_SUBJECT_INVALID")
+        if not isinstance(claims.get("jti"), str) or not claims["jti"] or len(claims["jti"]) > 512:
+            raise IdentityBoundaryError("OIDC_TOKEN_ID_INVALID")
         acr = claims.get("acr")
         if not isinstance(acr, str) or acr not in self.config.allowed_acr:
             raise IdentityBoundaryError("OIDC_ASSURANCE_LEVEL_INSUFFICIENT")
@@ -142,6 +144,13 @@ class DurableIdentityRegistry:
                     created_at INTEGER NOT NULL,
                     revoked_at INTEGER,
                     PRIMARY KEY (issuer, subject)
+                );
+                CREATE TABLE IF NOT EXISTS auth_token_uses (
+                    issuer TEXT NOT NULL,
+                    token_id TEXT NOT NULL,
+                    request_digest TEXT NOT NULL,
+                    used_at INTEGER NOT NULL,
+                    PRIMARY KEY (issuer, token_id)
                 );
                 CREATE TABLE IF NOT EXISTS identity_audit (
                     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -249,6 +258,26 @@ class DurableIdentityRegistry:
                 "reason": reason}, now)
             db.commit()
 
+    def consume_auth_token(self, *, issuer: str, token_id: str,
+                           request_digest: str, now: int):
+        """Atomically enforce one approval use per OIDC token (jti)."""
+        if not issuer or not token_id or not request_digest:
+            raise IdentityBoundaryError("OIDC_TOKEN_REPLAY_BINDING_INCOMPLETE")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute(
+                    "INSERT INTO auth_token_uses(issuer,token_id,request_digest,used_at) "
+                    "VALUES(?,?,?,?)", (issuer, token_id, request_digest, now)
+                )
+                self._audit(db, {"type": "OIDC_APPROVAL_TOKEN_CONSUMED",
+                    "issuer": issuer, "token_id": token_id,
+                    "request_digest": request_digest}, now)
+                db.commit()
+            except sqlite3.IntegrityError as exc:
+                db.rollback()
+                raise IdentityBoundaryError("OIDC_TOKEN_REPLAYED") from exc
+
     def verify_audit_chain(self) -> bool:
         with self._connect() as db:
             rows = db.execute(
@@ -287,8 +316,11 @@ class AwsKmsEd25519Provider:
     def public_key(self, kms_key_id: str) -> bytes:
         from cryptography.hazmat.primitives import serialization
         result = self.client.get_public_key(KeyId=kms_key_id)
-        if result.get("KeySpec") != "ECC_EDWARDS_ED25519":
-            raise IdentityBoundaryError("KMS_KEY_MUST_BE_ED25519")
+        if (result.get("KeySpec") != "ECC_EDWARDS_ED25519"
+                or result.get("KeyUsage") != "SIGN_VERIFY"
+                or result.get("KeyState") != "Enabled"
+                or "EDDSA" not in result.get("SigningAlgorithms", [])):
+            raise IdentityBoundaryError("KMS_KEY_MUST_BE_ENABLED_ED25519_SIGNING_KEY")
         key = serialization.load_der_public_key(result["PublicKey"])
         raw = key.public_bytes(serialization.Encoding.Raw,
                                serialization.PublicFormat.Raw)
@@ -318,10 +350,14 @@ class HumanApprovalService:
             raise IdentityBoundaryError("REQUEST_MUST_BE_OBJECT")
         claims = self.oidc.verify(authorization[7:])
         identity = self.registry.get_active(claims["iss"], claims["sub"], now=now)
+        request_digest = hashlib.sha256(canonical(dict(request))).hexdigest()
+        self.registry.consume_auth_token(
+            issuer=claims["iss"], token_id=claims["jti"],
+            request_digest=request_digest, now=now)
         payload = {
             "approver_id": identity["approver_id"],
             "key_id": identity["key_id"],
-            "request_digest": hashlib.sha256(canonical(dict(request))).hexdigest(),
+            "request_digest": request_digest,
             "decision": decision,
             "approved_at": now,
             "expires_at": now + self.approval_ttl_seconds,
