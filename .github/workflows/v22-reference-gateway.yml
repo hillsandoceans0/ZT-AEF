@@ -1,0 +1,45 @@
+name: v2.2 Reference Gateway Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v22-reference-gateway.yml"
+  push:
+    branches: [main]
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v22-reference-gateway.yml"
+
+# Keep only the newest validation run for this workflow and PR/branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  reference-gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install cryptographic dependency
+        run: python -m pip install cryptography==44.0.2 'PyJWT[crypto]==2.10.1'
+      - name: Run reference gateway unit tests
+        working-directory: prototype/v2.2_reference_gateway
+        run: python -m unittest discover -s tests -v
+      - name: Run isolated network-path bypass probe
+        working-directory: prototype/v2.2_reference_gateway/network_isolation
+        run: |
+          docker compose up -d monitor resource gateway
+          docker compose run --rm gateway_attack_probe
+          docker compose run --rm agent_probe
+      - name: Tear down network probe
+        if: always()
+        working-directory: prototype/v2.2_reference_gateway/network_isolation
+        run: docker compose down --volumes --remove-orphans

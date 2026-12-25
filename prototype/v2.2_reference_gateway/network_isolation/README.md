@@ -1,0 +1,75 @@
+# Network isolation and resource-side authorization probe
+
+The Docker Compose experiment separates the agent and protected resource into different networks. The agent can reach the gateway; the resource is attached only to an internal resource network; the gateway is the only service attached to both.
+
+The protected resource now independently verifies a pre-issued, audience-bound authorization artifact against a key supplied only to the resource container. The gateway carries the artifact but does not receive the verification key. The resource validates issuer, audience, expiry, policy version, operation ID, and the canonical digest of the exact request. It rejects missing, forged, stale, replayed, or request-mismatched authorization. On success it returns a signed demonstration receipt with operation ID, request digest, outcome, observation time, and an in-process sequence number.
+
+The agent probe attempts direct TCP connections using both the resource DNS name and known static IP; both must fail. It then submits a modified request, which the gateway rejects, followed by the exact fixture, which the resource independently authorizes and accepts.
+
+## Run
+
+```bash
+docker compose up -d monitor resource gateway
+docker compose run --rm gateway_attack_probe
+docker compose run --rm agent_probe
+docker compose down -v
+```
+
+## Security interpretation and limitations
+
+This is a research demonstration, not a production identity or signing system. The request approvals and resource capabilities use Ed25519 signatures. The Docker harness uses deterministic, publicly known private-key fixtures; they demonstrate asymmetric verification, not secure human identity. The gateway cannot mint an artifact for changed request content using only its held fixture, but a compromised gateway can replay the static artifact until the resource consumes its operation ID. Resource replay state and receipt sequence are in-memory and single-process; the receipt is not durable audit or non-repudiation. The experiment does not prove host-level isolation, complete mediation, distributed replay safety, key custody, or resistance to privileged-container/host compromise. Production requires independently authenticated identity enrollment, private-key custody in hardware-backed or managed signing services, key rotation/revocation, durable atomic replay/idempotency at the sink, authenticated resource receipts, and adversarial tests against every real resource route.
+
+
+## Compromised-gateway and live-monitor probes
+
+The Compose topology now includes a separate adversarial probe attached to the resource network, representing a compromised gateway process with network reachability but without the resource authorization key. It verifies that missing authorization, a forged signature, and a request changed after authorization are rejected. It then exercises one pre-issued exact-request artifact once and confirms that the second use is rejected as a replay. The test fixture's one authorized use is deliberately isolated from the ordinary agent operation.
+
+A live monitor service now receives three independently signed event types: agent intent, PEP authorization, and the resource's signed effect receipt. It correlates them by operation ID and exact request digest, then exposes a status endpoint. The agent probe succeeds only if the monitor reconciles the three sources as consistent. If the PEP cannot record its authorization event, it does not dispatch the resource request. If the resource cannot deliver its post-effect receipt, it reports an unresolved/UNKNOWN outcome rather than a clean success.
+
+Run from this directory:
+
+```bash
+docker compose up --abort-on-container-exit --exit-code-from agent_probe
+docker compose down -v
+```
+
+The attack probe is a separate container with the same resource-network reachability as the gateway, not a process-level compromise of the gateway container. The live monitor is an in-memory demonstration service: events are not durably persisted, its evidence and receipt channels still use HMAC lab fixtures, no active resource quarantine/revocation is wired to findings, and the monitor itself is not hardened against host or privileged-container compromise. A consistent triplet demonstrates correlation for this tested operation; it does not establish complete telemetry coverage, continuous monitoring, bounded detection latency for missing events, or production containment.
+
+## Independent approval-decision path (latest prototype step)
+
+Approval issuance no longer creates approver signatures inside the authority service. The flow now has a distinct admin-side decision intake service and test approval client:
+
+- `approval_probe` runs on the isolated `approval_admin_net`, signs a request-bound decision using test-only approver fixtures, and submits it to `approval_decisions`.
+- `approval_decisions` is reachable only on `approval_admin_net`; the gateway is not attached to that network.
+- `approval_authority` is dual-homed on the gateway-authority network and admin network. It retrieves the exact-digest decision bundle from the decision service, verifies approver signatures, expiry, policy version, impact-tier quorum, and board quorum, then issues the resource capability.
+- The gateway can ask the authority to authorize a request, but it cannot directly submit approval decisions to the intake service and cannot manufacture valid approver signatures using its own configuration.
+- The agent integration probe waits for the separate approval harness to complete, then submits the exact matching request.
+
+This is an architectural separation test, not proof of real human approval. The approval client is a deterministic test harness using publicly known Ed25519 private-key fixtures; the authority holds only registered approver public keys, and the resource holds only the issuer public key. Signature verification demonstrates asymmetric key separation, but a key-to-person identity binding is not established. The decision store is in-memory and unauthenticated beyond Docker network placement. A privileged host/container compromise, access to the admin network, or theft of test keys remains outside this test's guarantees. Production would require an authenticated identity provider and independently verified enrollment of each approver public key, protected private-key custody, durable tamper-evident decision storage, key rotation/revocation, and explicit revocation and expiry controls. The approval authority is not a trustworthy boundary if its own process or host is compromised.
+
+The integration topology should be launched with:
+
+```bash
+docker compose up --abort-on-container-exit --exit-code-from agent_probe
+docker compose down -v
+```
+
+
+## Ed25519 approval and capability signatures (latest prototype step)
+
+The dynamic approval path now uses Ed25519 rather than shared HMAC secrets:
+
+- The admin-side harness signs request-digest-bound approval decisions with fixture private keys.
+- The approval authority is provisioned with approver public keys only and verifies each signature before applying the impact-tier and board quorum policy.
+- The authority signs the short-lived resource capability with its issuer private key.
+- The protected resource receives only the issuer public key and verifies the capability independently; it does not share an authorization secret with the authority.
+- The compromised-gateway probe carries one deliberately pre-issued valid artifact but has no approver or issuer private key. It confirms that first use is accepted by design and the subsequent replay is rejected.
+
+The fixture private keys and public keys are intentionally reproducible and are not secrets. Ed25519 proves that a signature was made by the holder of the corresponding private key; it does not prove who that holder is. This prototype still lacks real human authentication, verified identity enrollment, secure key custody, rotation/revocation, durable decision storage, durable replay state, and production-grade receipt signing. The monitor's agent/PEP/receipt evidence channel continues to use HMAC lab keys. The Docker build pins the `cryptography` dependency for the asymmetric services. The approval-decision intake remains standard-library-only and therefore does not receive the cryptographic service image.
+
+
+## Independent approver identity registry (latest prototype step)
+
+A separate `identity_registry` service now runs only on the admin network. It returns signed enrollment records containing the approver subject ID, key ID/version, public key, role (approver or board member), active/revoked status, and validity interval. The approval authority verifies the registry's Ed25519 signature, expected subject, provider marker, status, validity, key format, and role before it trusts the approver key. Board membership is derived from the verified record rather than a locally hard-coded approver list. The approval signature itself covers the key ID, preventing an untrusted key-version substitution after signing.
+
+This is independent cryptographic verification of a **test identity registry**, not independent verification of real human identity. The registry's signing key and all approver private keys are deterministic, publicly known test fixtures. Production must replace the fixture registry with an authenticated identity provider or governed enrollment ceremony, protect registry and approver keys with independent custody, establish person-to-key binding, and implement key rotation, revocation, and durable audit. The identity-registry private key is not provisioned to the authority or gateway; the authority receives only the registry public key. The gateway receives neither identity records nor signing keys.

@@ -1,0 +1,35 @@
+name: ZT-AEF v2.2 gateway and monitor tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v2.2-monitor.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v2.2-monitor.yml"
+
+# Keep only the newest validation run for this workflow and PR/branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install cryptographic dependency
+        run: python -m pip install cryptography==44.0.2 'PyJWT[crypto]==2.10.1'
+      - name: Run gateway and discrepancy-monitor tests
+        working-directory: prototype/v2.2_reference_gateway
+        run: python -m unittest discover -s tests -v
