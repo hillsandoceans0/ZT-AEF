@@ -9,7 +9,9 @@ The agent probe attempts direct TCP connections using both the resource DNS name
 ## Run
 
 ```bash
-docker compose up --abort-on-container-exit --exit-code-from agent_probe
+docker compose up -d monitor resource gateway
+docker compose run --rm gateway_attack_probe
+docker compose run --rm agent_probe
 docker compose down -v
 ```
 
