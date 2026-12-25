@@ -35,6 +35,18 @@ services:
       interval: 2s
       timeout: 2s
       retries: 15
+  gateway_attack_probe:
+    image: python:3.12-slim
+    command: ["python", "/app/gateway_attack_probe.py"]
+    environment:
+      RESOURCE_URL: http://resource:8081/write
+    volumes:
+      - ./gateway_attack_probe.py:/app/gateway_attack_probe.py:ro
+    networks: [resource_net]
+    depends_on:
+      resource: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
   agent_probe:
     image: python:3.12-slim
     command: ["python","/app/agent_probe.py"]
@@ -47,6 +59,7 @@ services:
     networks: [agent_net]
     depends_on:
       gateway: {condition: service_healthy}
+      gateway_attack_probe: {condition: service_completed_successfully}
     read_only: true
     security_opt: [no-new-privileges:true]
 networks:
