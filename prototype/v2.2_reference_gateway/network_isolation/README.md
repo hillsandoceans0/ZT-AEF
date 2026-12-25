@@ -8,7 +8,7 @@ This Docker Compose experiment separates the agent and protected resource into d
 - The resource accepts writes only when it receives the PEP identity secret. That secret is provided to the gateway and resource, **not** to the agent.
 - The agent probe first attempts a direct TCP connection to the resource and expects it to fail; it then exercises the gateway route.
 
-The operator-approval value is deliberately a fixed demonstration secret shared with the probe so this test can exercise the happy path. This is **not** an independent human-approval workflow and must not be treated as one. The approval and gateway HMAC/quorum semantics remain covered separately by the reference-gateway unit tests.
+The gateway accepts only one exact, fixed request fixture and consumes its operation ID once. The fixture represents an out-of-band pre-approved test vector; it is **not** a live human-approval workflow. The approval and gateway HMAC/quorum semantics remain covered separately by the reference-gateway unit tests. The agent receives neither the resource identity secret nor any approval secret.
 
 ## Run
 
