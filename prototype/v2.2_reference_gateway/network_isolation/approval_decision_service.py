@@ -2,7 +2,14 @@
 import json, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
-from dynamic_approval import digest
+import hashlib
+
+def canonical(value):
+    return json.dumps(value,sort_keys=True,separators=(",",":"),
+                      ensure_ascii=False,allow_nan=False).encode("utf-8")
+
+def digest(value):
+    return hashlib.sha256(canonical(value)).hexdigest()
 
 _decisions={}
 _lock=threading.Lock()
