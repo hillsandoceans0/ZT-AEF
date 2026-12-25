@@ -1,0 +1,53 @@
+services:
+  resource:
+    image: python:3.12-slim
+    command: ["python", "/app/resource_service.py"]
+    environment:
+      RESOURCE_SHARED_TOKEN: ${RESOURCE_SHARED_TOKEN:-demo-resource-secret}
+    volumes:
+      - ./resource_service.py:/app/resource_service.py:ro
+    networks:
+      - resource_net
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  gateway:
+    image: python:3.12-slim
+    command: ["python", "/app/gateway_service.py"]
+    environment:
+      RESOURCE_SHARED_TOKEN: ${RESOURCE_SHARED_TOKEN:-demo-resource-secret}
+      DEMO_OPERATOR_APPROVAL: ${DEMO_OPERATOR_APPROVAL:-demo-human-approval}
+      RESOURCE_URL: http://resource:8081/write
+    volumes:
+      - ./gateway_service.py:/app/gateway_service.py:ro
+    networks:
+      - agent_net
+      - resource_net
+    depends_on:
+      - resource
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  agent_probe:
+    image: python:3.12-slim
+    command: ["python", "/app/agent_probe.py"]
+    environment:
+      GATEWAY_URL: http://gateway:8080/execute
+      RESOURCE_HOST: resource
+      DEMO_OPERATOR_APPROVAL: ${DEMO_OPERATOR_APPROVAL:-demo-human-approval}
+    volumes:
+      - ./agent_probe.py:/app/agent_probe.py:ro
+    networks:
+      - agent_net
+    depends_on:
+      - gateway
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  agent_net:
+  resource_net:
+    internal: true
