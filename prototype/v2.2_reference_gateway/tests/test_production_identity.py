@@ -162,7 +162,8 @@ class HumanApprovalTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.registry = DurableIdentityRegistry(os.path.join(self.tmp.name, "ids.db"))
-        self.public = base64.b64encode(b"p" * 32).decode()
+        self.signer = FakeSigner()
+        self.public = base64.b64encode(self.signer.public_key("kms-key-1")).decode()
         self.registry.enroll(
             issuer=ISSUER, subject="subject-123", approver_id="alice",
             role="BOARD", key_id="alice-k1", kms_key_id="kms-key-1",
@@ -172,7 +173,6 @@ class HumanApprovalTests(unittest.TestCase):
         self.oidc.verify.return_value = {
             "iss": ISSUER, "sub": "subject-123", "acr": ACR,
             "amr": ["webauthn", "mfa"]}
-        self.signer = FakeSigner()
         self.service = HumanApprovalService(self.oidc, self.registry, self.signer)
 
     def tearDown(self):
