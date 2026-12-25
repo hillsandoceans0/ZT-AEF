@@ -247,3 +247,59 @@ Only after these components are integrated should an end-to-end model and advers
 ZT-AEF's intended contribution is a coherent, testable architecture for separating AI capability from authority over consequential external execution, with explicit identity, request, audience, gateway, replay, sink-outcome, and audit requirements. Related systems already address important parts of this problem. This specification does not claim universal novelty or superiority. Its value must be established through precise protocol design, reproducible implementation, adversarial evaluation, comparative analysis, and independent review.
 
 **Author: Anirban Chowdhury**
+
+
+## 16. Human governance and evidence-weighted deliberation
+
+ZT-AEF permits autonomous reasoning, research, planning, recommendation, and preparation of operations. These capabilities do not confer authority to approve consequential actions. Human authorization is an independent control, not a model-generated confidence score or an inferred expression of consent.
+
+Before requesting approval, the system should present an evidence-weighted decision brief containing:
+- supporting evidence, provenance, recency, and material contradictions;
+- calibrated confidence where meaningful, with explicit uncertainty and unknowns;
+- expected impact, affected parties, scope, and reversibility;
+- foreseeable failure modes and plausible alternatives;
+- the exact operation, parameters, resource, recipient, and consequences to be approved.
+
+The system must be able to return **INSUFFICIENT_EVIDENCE** or **DEFER**. A confidence estimate, urgency claim, or model recommendation must never override a mandatory approval threshold. Evidence weighting informs deliberation; it does not replace human authorization.
+
+## 17. Proportional human approval
+
+Approval breadth must increase with the operation's potential impact, reach, and irreversibility. A deployment policy must define impact classes and their approval rules before the operation is proposed. The prototype uses illustrative LOW/MEDIUM/HIGH/CRITICAL thresholds only; those values are not a universal standard.
+
+At minimum, policy should specify:
+- distinct human approver identities and eligible roles;
+- quorum and any board-member threshold;
+- conflict-of-interest and separation-of-duty rules;
+- approval expiry, revocation, and re-authentication;
+- emergency or break-glass authority, if permitted;
+- how impact is classified and who may challenge that classification.
+
+The AI may recommend an impact class and explain its rationale, but it cannot lower the required class, select its own approvers, modify quorum, or change policy. Classification must be independently evaluated by trusted policy logic and, where configured, a human authority.
+
+## 18. Human approval protocol and execution invariant
+
+Each approval is bound to the digest of the exact canonical operation, including principal, agent, action, resource, audience, parameters, context, operation identifier, freshness, expiry, and policy version. Approvals are distinct, attributable, time-bounded, independently authenticated, and non-transferable. A material request change invalidates prior approvals.
+
+The final PEP verifies:
+1. the approval signatures and approver eligibility;
+2. the required distinct-person quorum and board threshold;
+3. the approved request digest equals the actual request digest;
+4. the approval and request remain fresh and unrevoked;
+5. the active policy version and impact class match;
+6. replay protection and all other authorization predicates pass.
+
+**Human-governance invariant:** a protected consequential effect implies that the exact operation satisfied its preconfigured human approval rule before execution. The model cannot mint human approval, alter the approval rule, or promote itself to an approver.
+
+Human approval does not make an otherwise unsafe or policy-prohibited action permissible. All eight authorization predicates and resource-specific safety controls remain mandatory.
+
+## 19. Zero-tolerance policy and claim boundary
+
+For protected execution paths, missing, malformed, forged, expired, revoked, insufficient, ambiguous, or request-mismatched approval results in denial or a non-executing pending state. There is no model-controlled override and no fail-open fallback.
+
+“Zero tolerance” describes the enforcement policy for unauthorized execution, not a claim that every possible jailbreak, exploit, compromised credential, insider action, or bypass can be eliminated. The security claim is conditional on complete resource-path mediation and the integrity of the trusted computing base. Production validation must include network-level bypass tests, compromised-approver scenarios, policy-administration attacks, key compromise, gateway compromise, concurrency, partitions, and recovery.
+
+## 20. Reference implementation status
+
+A research-only Python reference gateway is provided at `prototype/v2.2_reference_gateway/`. It demonstrates canonical JSON request commitments, demo HMAC approvals and capabilities, impact-tier quorum checks, final request/audience/policy validation, fail-closed in-memory replay coordination, an in-memory tamper-evident audit chain, and explicit SUCCEEDED/FAILED/UNKNOWN sink outcomes.
+
+Its HMAC keys, replay store, audit chain, approval signer, and resource adapter are demonstrations, not production controls. The implementation does not prove complete PEP path mediation, distributed atomicity, independent human identity, secure key custody, or resistance to all jailbreaks. See its README and tests for exact scope.
