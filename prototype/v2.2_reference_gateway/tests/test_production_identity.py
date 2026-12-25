@@ -129,6 +129,12 @@ class OIDCTests(unittest.TestCase):
         with self.assertRaisesRegex(IdentityBoundaryError, "PHISHING_RESISTANT"):
             self.verifier.verify(self.token(amr=["pwd", "otp"]))
 
+    def test_malformed_amr_values_fail_closed_without_type_error(self):
+        for malformed in ([{"nested": "object"}], [None], "webauthn"):
+            with self.subTest(amr=malformed):
+                with self.assertRaisesRegex(IdentityBoundaryError, "PHISHING_RESISTANT"):
+                    self.verifier.verify(self.token(amr=malformed))
+
     def test_stale_step_up_authentication_denied(self):
         with self.assertRaisesRegex(IdentityBoundaryError, "TOO_OLD"):
             self.verifier.verify(self.token(auth_time=NOW - 900))

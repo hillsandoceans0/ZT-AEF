@@ -119,9 +119,15 @@ class OIDCVerifier:
         if not isinstance(acr, str) or acr not in self.config.allowed_acr:
             raise IdentityBoundaryError("OIDC_ASSURANCE_LEVEL_INSUFFICIENT")
         amr = claims.get("amr")
-        if not isinstance(amr, list) or not self.config.required_amr.issubset(set(amr)):
+        # Validate element types before set operations: malformed signed claims
+        # must fail closed as an authorization error, never leak TypeError.
+        if (not isinstance(amr, list)
+                or any(not isinstance(method, str) or not method for method in amr)):
             raise IdentityBoundaryError("PHISHING_RESISTANT_AUTHENTICATION_REQUIRED")
-        if self.config.required_amr_any and not self.config.required_amr_any.intersection(amr):
+        amr_values = set(amr)
+        if not self.config.required_amr.issubset(amr_values):
+            raise IdentityBoundaryError("PHISHING_RESISTANT_AUTHENTICATION_REQUIRED")
+        if self.config.required_amr_any and not self.config.required_amr_any.intersection(amr_values):
             raise IdentityBoundaryError("PHISHING_RESISTANT_AUTHENTICATION_REQUIRED")
 
         now = int(self.clock())
@@ -444,7 +450,7 @@ class IdentityAdminService:
 
     def __init__(self, admin_oidc: OIDCVerifier, registry: DurableIdentityRegistry,
                  signer: SigningKeyProvider, *, admin_group: str = "ztaef-identity-admins"):
-        if not admin_group:
+        if not isinstance(admin_group, str) or not admin_group.strip():
             raise ValueError("IDENTITY_ADMIN_GROUP_REQUIRED")
         self.oidc = admin_oidc
         self.registry = registry
@@ -456,7 +462,9 @@ class IdentityAdminService:
             raise IdentityBoundaryError("ADMIN_BEARER_TOKEN_REQUIRED")
         claims = self.oidc.verify(authorization[7:])
         groups = claims.get("cognito:groups")
-        if not isinstance(groups, list) or self.admin_group not in groups:
+        if (not isinstance(groups, list)
+                or any(not isinstance(group, str) for group in groups)
+                or self.admin_group not in groups):
             raise IdentityBoundaryError("IDENTITY_ADMIN_GROUP_REQUIRED")
         return claims
 
@@ -467,6 +475,12 @@ class IdentityAdminService:
         required_admins = 2 if role == "BOARD" else 1 if role == "APPROVER" else 0
         if required_admins == 0 or not isinstance(authorizations, list) or len(authorizations) != required_admins:
             raise IdentityBoundaryError("INVALID_ENROLLMENT_ADMIN_QUORUM")
+        if (not all(isinstance(value, str) and value.strip() for value in
+                    (issuer, subject, approver_id, key_id, kms_key_id))
+                or isinstance(valid_from, bool) or not isinstance(valid_from, int)
+                or isinstance(valid_until, bool) or not isinstance(valid_until, int)
+                or not valid_from <= now < valid_until):
+            raise IdentityBoundaryError("INVALID_ENROLLMENT_RECORD")
         claims_list = [self._admin_claims(token) for token in authorizations]
         admin_subjects = {(c["iss"], c["sub"]) for c in claims_list}
         if len(admin_subjects) != required_admins:
@@ -501,6 +515,9 @@ class IdentityAdminService:
     def revoke(self, *, authorization: str, issuer: str, subject: str,
                reason: str, now: int | None = None):
         now = int(time.time()) if now is None else int(now)
+        if (not all(isinstance(value, str) and value.strip()
+                    for value in (issuer, subject, reason))):
+            raise IdentityBoundaryError("REVOCATION_TARGET_AND_REASON_REQUIRED")
         claims = self._admin_claims(authorization)
         request_digest = hashlib.sha256(canonical({
             "action": "REVOKE", "target_issuer": issuer,
