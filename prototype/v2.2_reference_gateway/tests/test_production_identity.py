@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives import serialization
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "network_isolation"))
 from production_identity import (
-    AwsKmsEd25519Provider, DurableIdentityRegistry, HumanApprovalService,
+    AwsKmsEd25519Provider, DurableIdentityRegistry, HumanApprovalService, IdentityAdminService,
     IdentityBoundaryError, OIDCConfig, OIDCVerifier, canonical, verify_human_approval,
 )
 

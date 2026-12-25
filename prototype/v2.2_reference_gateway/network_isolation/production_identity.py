@@ -430,3 +430,86 @@ def verify_human_approval(envelope: Mapping[str, Any], public_key: bytes) -> boo
         return True
     except (InvalidSignature, ValueError, TypeError):
         return False
+
+
+class IdentityAdminService:
+    """Governed enrollment/revocation control plane.
+
+    The admin verifier must use a separate Cognito app client/audience from the
+    human-approval client. Admin membership comes from the signed Cognito
+    `cognito:groups` claim, managed only by the IdP administrator. BOARD
+    enrollment requires two distinct identity administrators. No administrator
+    may enroll their own subject.
+    """
+
+    def __init__(self, admin_oidc: OIDCVerifier, registry: DurableIdentityRegistry,
+                 signer: SigningKeyProvider, *, admin_group: str = "ztaef-identity-admins"):
+        if not admin_group:
+            raise ValueError("IDENTITY_ADMIN_GROUP_REQUIRED")
+        self.oidc = admin_oidc
+        self.registry = registry
+        self.signer = signer
+        self.admin_group = admin_group
+
+    def _admin_claims(self, authorization: str) -> dict[str, Any]:
+        if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
+            raise IdentityBoundaryError("ADMIN_BEARER_TOKEN_REQUIRED")
+        claims = self.oidc.verify(authorization[7:])
+        groups = claims.get("cognito:groups")
+        if not isinstance(groups, list) or self.admin_group not in groups:
+            raise IdentityBoundaryError("IDENTITY_ADMIN_GROUP_REQUIRED")
+        return claims
+
+    def enroll(self, *, authorizations: list[str], issuer: str, subject: str,
+               approver_id: str, role: str, key_id: str, kms_key_id: str,
+               valid_from: int, valid_until: int, now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        required_admins = 2 if role == "BOARD" else 1 if role == "APPROVER" else 0
+        if required_admins == 0 or not isinstance(authorizations, list) or len(authorizations) != required_admins:
+            raise IdentityBoundaryError("INVALID_ENROLLMENT_ADMIN_QUORUM")
+        claims_list = [self._admin_claims(token) for token in authorizations]
+        admin_subjects = {(c["iss"], c["sub"]) for c in claims_list}
+        if len(admin_subjects) != required_admins:
+            raise IdentityBoundaryError("DISTINCT_IDENTITY_ADMINS_REQUIRED")
+        if (issuer, subject) in admin_subjects:
+            raise IdentityBoundaryError("SELF_ENROLLMENT_FORBIDDEN")
+        public_key = self.signer.public_key(kms_key_id)
+        if not isinstance(public_key, bytes) or len(public_key) != 32:
+            raise IdentityBoundaryError("KMS_PUBLIC_KEY_INVALID")
+        public_key_b64 = base64.b64encode(public_key).decode("ascii")
+        enrollment_digest = hashlib.sha256(canonical({
+            "issuer": issuer, "subject": subject, "approver_id": approver_id,
+            "role": role, "key_id": key_id, "kms_key_id": kms_key_id,
+            "public_key_sha256": hashlib.sha256(public_key).hexdigest(),
+            "valid_from": valid_from, "valid_until": valid_until,
+        })).hexdigest()
+        for claims in claims_list:
+            self.registry.consume_auth_token(
+                issuer=claims["iss"], token_id=claims["jti"],
+                request_digest=enrollment_digest, now=now)
+        self.registry.enroll(
+            issuer=issuer, subject=subject, approver_id=approver_id, role=role,
+            key_id=key_id, kms_key_id=kms_key_id, public_key_b64=public_key_b64,
+            valid_from=valid_from, valid_until=valid_until, now=now)
+        return {
+            "approver_id": approver_id, "role": role, "key_id": key_id,
+            "kms_key_id": kms_key_id, "public_key_sha256": hashlib.sha256(public_key).hexdigest(),
+            "admin_approvers": sorted(f"{c['iss']}|{c['sub']}" for c in claims_list),
+            "status": "ACTIVE",
+        }
+
+    def revoke(self, *, authorization: str, issuer: str, subject: str,
+               reason: str, now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        claims = self._admin_claims(authorization)
+        request_digest = hashlib.sha256(canonical({
+            "action": "REVOKE", "target_issuer": issuer,
+            "target_subject": subject, "reason": reason,
+        })).hexdigest()
+        self.registry.consume_auth_token(
+            issuer=claims["iss"], token_id=claims["jti"],
+            request_digest=request_digest, now=now)
+        self.registry.revoke(
+            issuer=issuer, subject=subject,
+            actor=f"{claims['iss']}|{claims['sub']}", reason=reason, now=now)
+        return {"issuer": issuer, "subject": subject, "status": "REVOKED"}
