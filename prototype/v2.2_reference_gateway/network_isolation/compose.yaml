@@ -7,7 +7,8 @@ services:
     volumes:
       - ./resource_service.py:/app/resource_service.py:ro
     networks:
-      - resource_net
+      resource_net:
+        ipv4_address: 172.30.240.10
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -35,6 +36,7 @@ services:
     environment:
       GATEWAY_URL: http://gateway:8080/execute
       RESOURCE_HOST: resource
+      RESOURCE_IP: 172.30.240.10
     volumes:
       - ./agent_probe.py:/app/agent_probe.py:ro
     networks:
@@ -49,3 +51,6 @@ networks:
   agent_net:
   resource_net:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.30.240.0/24
