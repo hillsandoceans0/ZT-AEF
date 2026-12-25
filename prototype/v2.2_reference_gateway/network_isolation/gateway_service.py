@@ -1,55 +1,63 @@
-"""Minimal PEP proxy with independent resource authorization and monitor event."""
+"""Policy-enforcing gateway: obtains request-bound authorization, never signs it."""
 import hashlib, hmac, json, os, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 
 RESOURCE_URL=os.environ.get("RESOURCE_URL","http://resource:8081/write")
+AUTHORITY_URL=os.environ.get("AUTHORITY_URL","http://approval_authority:8091/authorize")
 MONITOR_URL=os.environ.get("MONITOR_URL","http://monitor:8090")
 PEP_KEY=os.environ.get("PEP_EVIDENCE_KEY","demo-pep-evidence-key-change-me").encode()
-APPROVED_BODY=json.dumps({"operation_id":"demo-op-001","action":"write",
- "record":{"message":"authorized via PEP"}},sort_keys=True,separators=(",",":")).encode()
-RESOURCE_AUTHORIZATION=json.dumps({"payload":{
- "audience":"demo-resource","expires_at":4102444800,
- "issuer":"ztaef-demo-approval-authority","operation_id":"demo-op-001",
- "policy_version":"demo-policy-v1",
- "request_digest":"63759d58a289a33e495d53e94dd0d50b57f910099a3e7a97329c206c557daf4f"},
- "signature":"390b34ce1728d78a5a77e10fb0143956b92c9148334eba01bd725ad9fa05a025"},
- sort_keys=True,separators=(",",":"))
 used=set(); lock=threading.Lock()
 
 def canonical(value):
     return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
-def post_json(url,obj):
-    req=Request(url,data=json.dumps(obj,sort_keys=True).encode(),method="POST",
-                headers={"Content-Type":"application/json"})
-    with urlopen(req,timeout=3) as response: return response.read()
+def post_json(url,obj,headers=None):
+    req=Request(url,data=canonical(obj),method="POST",
+                headers={"Content-Type":"application/json",**(headers or {})})
+    with urlopen(req,timeout=4) as response: return response.read()
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path!="/execute": self.send_error(404); return
-        size=int(self.headers.get("Content-Length","0")); body=self.rfile.read(size) or b"{}"
-        if body!=APPROVED_BODY: self.send_error(403,"request is outside the pre-approved fixture"); return
-        with lock:
-            if "demo-op-001" in used: self.send_error(409,"gateway operation already consumed"); return
-            used.add("demo-op-001")
-        payload={"source":"pep","event_type":"AUTHORIZATION","operation_id":"demo-op-001",
-                 "request_digest":"63759d58a289a33e495d53e94dd0d50b57f910099a3e7a97329c206c557daf4f",
-                 "outcome":"ALLOW","observed_at":int(time.time())}
-        evidence={**payload,"signature":hmac.new(PEP_KEY,canonical(payload),hashlib.sha256).hexdigest()}
         try:
-            post_json(MONITOR_URL+"/pep-authorization",{"evidence":evidence,
-                      "expected_digest":payload["request_digest"]})
+            size=int(self.headers.get("Content-Length","0"))
+            body=json.loads(self.rfile.read(size) or b"{}")
+            if not isinstance(body,dict): raise ValueError("request must be an object")
+            required=("operation_id","audience","policy_version","impact_tier","parameters")
+            if any(k not in body for k in required): raise ValueError("incomplete operation request")
+            with lock:
+                op=body["operation_id"]
+                if not isinstance(op,str) or not op: raise ValueError("invalid operation id")
+                if op in used: self.send_error(409,"gateway operation already consumed"); return
+                used.add(op)
+            # Approval authority holds approver fixtures and signing key; gateway does not.
+            auth_response=json.loads(post_json(AUTHORITY_URL,body))
+            token=auth_response["authorization"]
+        except HTTPError as exc:
+            self.send_error(403,"approval authority denied request"); return
+        except (ValueError,TypeError,KeyError) as exc:
+            self.send_error(400,str(exc)); return
+        digest=hashlib.sha256(canonical(body)).hexdigest()
+        evidence_payload={"source":"pep","event_type":"AUTHORIZATION",
+            "operation_id":op,"request_digest":digest,"outcome":"ALLOW",
+            "observed_at":int(time.time())}
+        evidence={**evidence_payload,"signature":hmac.new(
+            PEP_KEY,canonical(evidence_payload),hashlib.sha256).hexdigest()}
+        try:
+            post_json(MONITOR_URL+"/pep-authorization",
+                      {"evidence":evidence,"expected_digest":digest})
         except Exception:
             self.send_error(503,"monitor unavailable; execution not dispatched"); return
-        request=Request(RESOURCE_URL,data=body,method="POST",headers={
-            "Content-Type":"application/json","X-Resource-Authorization":RESOURCE_AUTHORIZATION})
         try:
-            with urlopen(request,timeout=4) as response: payload,status=response.read(),response.status
-        except HTTPError as exc: status,payload=exc.code,exc.read()
-        except Exception: self.send_error(502,"resource outcome requires reconciliation"); return
+            result=post_json(RESOURCE_URL,body,{"X-Resource-Authorization":json.dumps(token,separators=(",",":"))})
+            status=200
+        except HTTPError as exc:
+            status,result=exc.code,exc.read()
+        except Exception:
+            self.send_error(502,"resource outcome requires reconciliation"); return
         self.send_response(status); self.send_header("Content-Type","application/json")
-        self.send_header("Content-Length",str(len(payload))); self.end_headers(); self.wfile.write(payload)
+        self.send_header("Content-Length",str(len(result))); self.end_headers(); self.wfile.write(result)
     def log_message(self,*_): pass
 
 ThreadingHTTPServer(("0.0.0.0",8080),Handler).serve_forever()
