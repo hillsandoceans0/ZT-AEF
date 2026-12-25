@@ -34,3 +34,22 @@ docker compose down -v
 ```
 
 The attack probe is a separate container with the same resource-network reachability as the gateway, not a process-level compromise of the gateway container. The live monitor is an in-memory demonstration service: events are not durably persisted, HMAC verification keys are shared lab fixtures, no active resource quarantine/revocation is wired to findings, and the monitor itself is not hardened against host or privileged-container compromise. A consistent triplet demonstrates correlation for this tested operation; it does not establish complete telemetry coverage, continuous monitoring, bounded detection latency for missing events, or production containment.
+
+## Independent approval-decision path (latest prototype step)
+
+Approval issuance no longer creates approver signatures inside the authority service. The flow now has a distinct admin-side decision intake service and test approval client:
+
+- `approval_probe` runs on the isolated `approval_admin_net`, signs a request-bound decision using test-only approver fixtures, and submits it to `approval_decisions`.
+- `approval_decisions` is reachable only on `approval_admin_net`; the gateway is not attached to that network.
+- `approval_authority` is dual-homed on the gateway-authority network and admin network. It retrieves the exact-digest decision bundle from the decision service, verifies approver signatures, expiry, policy version, impact-tier quorum, and board quorum, then issues the resource capability.
+- The gateway can ask the authority to authorize a request, but it cannot directly submit approval decisions to the intake service and cannot manufacture valid approver signatures using its own configuration.
+- The agent integration probe waits for the separate approval harness to complete, then submits the exact matching request.
+
+This is an architectural separation test, not proof of real human approval. The approval client is a deterministic test harness; HMAC secrets are demo fixtures; the decision store is in-memory and unauthenticated beyond Docker network placement. A privileged host/container compromise, access to the admin network, or theft of test keys remains outside this test's guarantees. Production would require independently authenticated approver identities, asymmetric signing or a managed approval provider, durable tamper-evident decision storage, key custody/rotation, and explicit revocation and expiry controls. The approval authority is not a trustworthy boundary if its own process or host is compromised.
+
+The integration topology should be launched with:
+
+```bash
+docker compose up --abort-on-container-exit --exit-code-from agent_probe
+docker compose down -v
+```
