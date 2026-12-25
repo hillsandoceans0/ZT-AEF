@@ -1,8 +1,8 @@
-"""Protected resource with independent authorization, replay guard and receipt feed."""
+"""Protected resource with independent authorization and replay verification."""
 import hashlib, hmac, json, os, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
-from resource_authorization import canonical, verify_resource_authorization, AuthorizationError
+from dynamic_approval import canonical, verify_dynamic_resource_artifact, ApprovalDenied
 
 AUTH_KEY=os.environ["RESOURCE_AUTHORIZATION_KEY"].encode()
 RECEIPT_KEY=os.environ["RESOURCE_RECEIPT_KEY"].encode()
@@ -24,8 +24,8 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers.get("Content-Length","0"))
             body=json.loads(self.rfile.read(size) or b"{}")
             token=json.loads(self.headers.get("X-Resource-Authorization","null"))
-            auth=verify_resource_authorization(token,body,AUTH_KEY)
-        except (ValueError,TypeError,AuthorizationError) as exc:
+            auth=verify_dynamic_resource_artifact(token,body,AUTH_KEY)
+        except (ValueError,TypeError,ApprovalDenied) as exc:
             self.send_error(403,str(exc)); return
         global sequence
         with lock:
@@ -38,7 +38,6 @@ class Handler(BaseHTTPRequestHandler):
         try:
             send_receipt(receipt)
         except Exception:
-            # The effect has happened; never misreport it as a clean success.
             self.send_error(503,"effect may have occurred; receipt delivery failed; outcome UNKNOWN"); return
         payload=json.dumps({"status":"SUCCEEDED","stored":body,
             "authorization":auth,"resource_receipt":receipt},sort_keys=True).encode()
