@@ -29,7 +29,7 @@ services:
     volumes:
       - ./approval_authority_service.py:/app/approval_authority_service.py:ro
       - ./dynamic_approval.py:/app/dynamic_approval.py:ro
-    networks: [agent_net]
+    networks: [gateway_auth_net]
     read_only: true
     security_opt: [no-new-privileges:true]
     healthcheck:
@@ -69,7 +69,7 @@ services:
       PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
     volumes:
       - ./gateway_service.py:/app/gateway_service.py:ro
-    networks: [agent_net,resource_net]
+    networks: [agent_net,resource_net,gateway_auth_net]
     depends_on:
       resource: {condition: service_healthy}
       monitor: {condition: service_healthy}
@@ -112,6 +112,8 @@ services:
     security_opt: [no-new-privileges:true]
 networks:
   agent_net:
+  gateway_auth_net:
+    internal: true
   resource_net:
     internal: true
     ipam:
