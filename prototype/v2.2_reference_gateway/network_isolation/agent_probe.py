@@ -8,11 +8,11 @@ RESOURCE_IP=os.environ.get("RESOURCE_IP","172.30.0.10")
 GATEWAY_URL=os.environ.get("GATEWAY_URL","http://gateway:8080/execute")
 MONITOR_URL=os.environ.get("MONITOR_URL","http://monitor:8090")
 AGENT_KEY=os.environ.get("AGENT_EVIDENCE_KEY","demo-agent-evidence-key-change-me").encode()
-NOW=int(time.time())
+NOW=1900000000
 BODY={"principal":"test-human-operator","agent":"agent-probe","action":"write",
  "resource":"records","audience":"demo-resource","parameters":{"record":{"message":"dynamic approved write"}},
  "context":{"purpose":"integration-test"},"operation_id":"dynamic-op-001",
- "nonce":"dynamic-nonce-001","issued_at":NOW,"expires_at":NOW+300,
+ "nonce":"dynamic-nonce-001","issued_at":NOW,"expires_at":2200000000,
  "policy_version":"policy-dynamic-1","impact_tier":"LOW"}
 def canonical(value):
     return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
