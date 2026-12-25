@@ -1,0 +1,249 @@
+# ZT-AEF v2.2 — Unified Security Architecture (Working Specification)
+
+**Author:** Anirban Chowdhury  
+**Status:** Working research specification; not a standard or production-ready implementation  
+**Branch:** `architecture/v2.2-unified-security`  
+**Design principle:** Unrestricted intelligence. Accountable execution.
+
+## 1. Purpose and scope
+
+ZT-AEF governs the use of AI capabilities when a system attempts consequential operations outside its reasoning environment. It is designed to avoid imposing arbitrary ceilings on legitimate model research, reasoning, learning, or capability development. It instead places independently enforced controls on authority to act.
+
+This specification consolidates the existing eight-predicate authorization model and the v1.2 research on request binding, replay protection, crash recovery, downstream idempotency, and veto calibration. It defines a target architecture and its trust assumptions. It does not claim that the complete architecture has been implemented or verified.
+
+The security objective is not an unqualified promise that a system cannot be hacked. The objective is to define explicit security properties, assumptions, enforcement boundaries, and falsifiable tests, then progressively establish evidence for each property.
+
+## 2. Governing principles
+
+1. **Cognition is not authority.** A model's ability to formulate a plan does not grant permission to execute it.
+2. **No self-authorization.** A model or agent cannot unilaterally grant, expand, or validate its own execution authority.
+3. **Action-specific authorization.** Decisions are bound to the principal, action, resource, recipient/audience, parameters, context, policy version, freshness data, and operation identifier.
+4. **Independent enforcement.** Every consequential execution path must be mediated by an authorized Policy Enforcement Point (PEP).
+5. **Fail closed for authorization.** Missing, invalid, stale, ambiguous, or unverifiable mandatory evidence results in denial or a non-executing pending state.
+6. **Accountability by design.** Security-relevant decisions and execution outcomes produce protected, attributable audit events.
+7. **Least authority and bounded duration.** Capabilities are narrowly scoped, short-lived, revocable where supported, and non-transferable where feasible.
+8. **Explicit uncertainty.** An unknown external outcome is not silently converted into success or retried as a new operation.
+9. **Evidence before claims.** Model checking, tests, and implementation evidence support only the properties and assumptions they actually cover.
+
+## 3. Logical architecture
+
+The architecture has four planes:
+
+### 3.1 Intelligence and orchestration plane
+
+Contains models, agents, planners, memory, research tools, and internal reasoning. It may generate proposals and request external operations. It is not a trusted authorization authority merely because it is part of the AI application.
+
+### 3.2 Identity, delegation, and policy plane
+
+Establishes human, service, and agent identities; validates credentials and proof of possession; evaluates delegation chains, policy, purpose/context, audience, and required risk controls; and issues a narrowly scoped authorization artifact only after the required checks.
+
+### 3.3 Execution enforcement plane
+
+Contains one **logical** PEP implemented by one or more distributed gateway instances. Every consequential path to a protected resource must pass through an authorized PEP. Each instance must enforce the same versioned policy and request-binding rules and must use coordinated replay/idempotency semantics appropriate to the resource.
+
+The logical PEP is a security authority, not necessarily one physical server. Distributed instances are acceptable only if they preserve the required consistency and enforcement properties. A local cache or independent replica must not independently accept the same one-time authorization.
+
+### 3.4 Accountability and evidence plane
+
+Receives security events from identity, policy, PEP, and resource adapters. It protects event integrity, ordering evidence, provenance, retention controls, and access governance. The audit plane is logically separate from the model and ordinary application control plane.
+
+## 4. Authorization expression
+
+For a requested operation x:
+
+`ALLOW(x) = ID ∧ POP ∧ ATT ∧ FRESH ∧ POLICY ∧ AUDIENCE ∧ GATEWAY ∧ RISK_OK`
+
+All predicates are mandatory:
+
+- **ID:** principal and agent identities are validated for this operation.
+- **POP:** the request is bound to proof of control of the relevant credential.
+- **ATT:** required attestation evidence and provenance satisfy the configured trust policy.
+- **FRESH:** challenge, expiry, nonce, and replay requirements pass.
+- **POLICY:** the active policy permits the specific operation in context.
+- **AUDIENCE:** the exact resource, recipient, service, or destination is authorized.
+- **GATEWAY:** the final request is validated and enforced by an authorized PEP immediately before execution.
+- **RISK_OK:** any configured operation-specific risk conditions pass.
+
+A probabilistic reliability estimate may inform a conservative veto, but it cannot turn a failed deterministic predicate into approval. The Beta/LCB prototype is research code with illustrative parameters, not a production trust oracle.
+
+## 5. Request binding and capability lifecycle
+
+The authorization object must bind, at minimum:
+
+- issuer and subject/principal;
+- agent identity and delegation context, where applicable;
+- action and resource;
+- recipient/audience;
+- canonical parameters or a cryptographic commitment to them;
+- relevant execution context;
+- unique operation identifier and freshness challenge/nonce;
+- issued-at and expiry semantics;
+- policy identifier and immutable policy version;
+- required attestation/evidence references;
+- permitted retry and idempotency semantics.
+
+The protocol must define canonical serialization before cryptographic signing or hashing. Ambiguous encodings are rejected. Any mutation to a bound field invalidates authorization.
+
+Lifecycle:
+
+1. The agent proposes an operation; proposal is not permission.
+2. Identity, credential proof, attestation, freshness, policy, audience, and risk evidence are evaluated.
+3. The authorization service creates a narrowly scoped artifact bound to the exact operation.
+4. The final request reaches an authorized PEP.
+5. The PEP independently validates issuer, scope, binding, expiry, policy version, revocation state, and replay/idempotency state.
+6. The PEP records the decision and dispatches only the exact authorized operation.
+7. The resource adapter returns a confirmed, rejected, or ambiguous outcome.
+8. The PEP and resource adapter emit correlated audit events; ambiguous outcomes enter reconciliation rather than blind retry.
+
+Capability issuance alone does not authorize execution. Final PEP validation is mandatory.
+
+## 6. Logical PEP and distributed enforcement decision
+
+ZT-AEF adopts one logical PEP with distributed, highly available implementations.
+
+Required design properties:
+
+- Every route to a protected resource is mediated; direct credentials and alternate APIs must not bypass the PEP.
+- PEP instances authenticate to the control plane and to one another as required.
+- Policy versions and authorization semantics are consistent and explicitly identified.
+- One-time nonce acceptance uses atomic shared state or a coordination protocol with an equivalent single-winner guarantee.
+- A partitioned or stale PEP must not fall back to independent local acceptance for protected operations.
+- If the required policy, revocation, replay, or audit dependency is unavailable, the PEP denies or enters a defined non-executing pending state.
+- PEP deployment, configuration, credentials, software supply chain, and administrative operations are part of the trusted computing base and must be protected and audited.
+
+This is a logical centralization of authority, not a requirement for a single physical gateway or single point of failure.
+
+## 7. Execution and external side-effect semantics
+
+Authorization and external side effects are separate concerns. A gateway can authorize a request but cannot by itself guarantee exactly-once behavior at an arbitrary external service.
+
+For each resource adapter, define:
+
+- idempotency key derivation and scope;
+- maximum retry horizon and key retention;
+- transactional coupling between idempotency record and effect, if supported;
+- behavior after timeout, crash, or lost acknowledgement;
+- reconciliation procedure for ambiguous outcomes;
+- whether compensation is possible and who may authorize it.
+
+The sink-failure models show counterexamples for key-first, effect-first, and premature key-expiry designs under their stated abstractions. Production adapters must use sink-native idempotency, transactional coupling, or a documented reconciliation protocol. Never claim universal exactly-once execution without a resource-specific guarantee.
+
+## 8. Audit and accountability
+
+Every security-relevant operation should generate correlated events for request creation, identity/proof validation, attestation result, policy decision, capability issuance, PEP decision, dispatch, resource outcome, retry, revocation, denial, and administrative change.
+
+Minimum event envelope:
+
+- event ID and schema version;
+- timestamp plus clock/source metadata;
+- correlation ID and operation ID;
+- actor, agent, service, and PEP identities;
+- action, resource, and audience identifiers;
+- policy ID/version and decision;
+- evidence references and validation outcomes;
+- capability identifier or cryptographic commitment, never secret bearer material;
+- execution state and resource response classification;
+- previous-event/hash-chain reference or equivalent integrity proof;
+- provenance, retention class, and access classification.
+
+Audit controls:
+
+- append-only or tamper-evident storage with independently protected integrity keys;
+- authenticated event producers and verifiable provenance;
+- protected time/order evidence and explicit handling of clock uncertainty;
+- restricted, logged access and separation of administrative duties;
+- retention, deletion, legal hold, and privacy controls;
+- no passwords, private keys, raw bearer tokens, or unnecessary sensitive research content in ordinary logs;
+- independent verification and export of audit evidence.
+
+“Complete accountability” means complete coverage of defined security events and paths, not indiscriminate capture of all model reasoning or personal data. Logging supports detection and accountability; it does not replace preventive enforcement.
+
+## 9. Trust boundaries and threat model
+
+Assume the model/agent may be compromised, manipulated by prompt injection, or actively attempt unauthorized actions. Also consider malicious users, stolen credentials, compromised tool adapters, replaying clients, malicious or stale PEP replicas, policy-service outages, audit tampering, supply-chain compromise, and failures in external sinks.
+
+The trusted computing base must be explicitly enumerated. At minimum it includes identity and key services, policy distribution and decision services, PEP software/configuration, cryptographic libraries and trust roots, replay/idempotency coordination, resource adapters, and audit integrity components.
+
+Security claims are conditional on these components and assumptions. A compromised component inside the trusted computing base can invalidate the corresponding guarantee; the design must minimize, isolate, monitor, and test that base.
+
+Out of scope for an initial reference implementation: proving that all research is harmless, preventing every form of misuse outside controlled execution paths, guaranteeing correctness of external services, and eliminating all software vulnerabilities.
+
+## 10. Core security properties to specify and test
+
+1. **No unauthorized effect:** a protected external effect implies a valid authorization for the exact operation.
+2. **Request integrity:** execution fields equal the authorized fields.
+3. **Audience confinement:** authorization for one destination cannot be used at another.
+4. **No replay acceptance:** a one-time authorization cannot be accepted twice within its defined scope.
+5. **No PEP bypass:** every protected resource path requires PEP mediation.
+6. **Fail-closed authorization:** missing, stale, invalid, or unavailable mandatory evidence cannot produce execution.
+7. **Revocation semantics:** after the defined revocation point and propagation bound, subsequent protected operations are denied.
+8. **No false acknowledgement:** success is not recorded unless the resource effect is confirmed under the adapter's contract.
+9. **Audit coverage and integrity:** every defined decision and execution transition produces attributable, integrity-protected evidence.
+10. **Least authority:** a capability cannot exceed its subject, action, resource, audience, parameters, context, or lifetime scope.
+
+Each property needs a precise formal statement, assumptions, positive control, negative control, and implementation-level test. Properties not yet modeled or tested must be labelled open.
+
+## 11. Failure behavior
+
+- Invalid or missing identity/proof/attestation: deny.
+- Expired, reused, or stale request: deny.
+- Policy unavailable or policy version mismatch: deny or non-executing pending state.
+- Audience or request-binding mismatch: deny.
+- Replay coordinator unavailable: deny protected one-time operation; never fall back to local acceptance.
+- Revocation state unavailable: apply a documented fail-closed policy for the operation class.
+- Audit integrity service unavailable: apply a documented policy; for high-consequence actions, deny unless a protected local durable buffer with authenticated sequence and later reconciliation is available.
+- External outcome ambiguous: mark pending/unknown and reconcile; do not assert success or blindly retry.
+- PEP health or configuration uncertain: remove instance from service and deny until verified.
+
+Availability exceptions, emergency procedures, and human break-glass operations must be separately scoped, time-limited, multi-party authorized where appropriate, and fully audited. They must not silently weaken ordinary policy.
+
+## 12. Performance and operational requirements
+
+Measure, rather than assume:
+
+- authorization and PEP latency (p50/p95/p99);
+- throughput and concurrency;
+- replay coordination contention;
+- availability under dependency failure and network partition;
+- revocation propagation delay;
+- audit write durability and backlog;
+- recovery time and ambiguous-operation reconciliation;
+- false-denial and false-allow behavior of any statistical veto component.
+
+Security and availability trade-offs must be explicit by operation class. No single global latency or availability target is asserted in this research specification.
+
+## 13. Verification and implementation status
+
+Existing repository evidence includes separate finite models and prototype tests for replay atomicity, request binding, crash recovery, sink failure windows, and veto calibration. These are separate abstractions and must not be represented as one end-to-end proof.
+
+The current Python prototype uses a single-process nonce set and simplified request digest; it is not a distributed PEP or cryptographic capability implementation. The TLA+ models do not prove real cryptographic primitives, key lifecycle, hardware attestation, deployed network topology, or production gateway-bypass resistance.
+
+The next implementation milestone is a small reference gateway with:
+- canonical request schema and deterministic encoding;
+- authenticated identity and signed, audience-bound authorization artifact;
+- independently enforced PEP validation;
+- shared atomic replay/idempotency coordinator;
+- resource adapter contract with explicit ambiguous outcome handling;
+- append-only, tamper-evident audit events;
+- negative tests that attempt direct-resource bypass and request mutation.
+
+Only after these components are integrated should an end-to-end model and adversarial test campaign be claimed.
+
+## 14. Open design decisions
+
+- Capability format, signing algorithm, key custody, rotation, and revocation.
+- Canonical serialization and hash/signature transcript.
+- Human-to-agent and agent-to-agent delegation semantics.
+- Policy language, version distribution, and conflict handling.
+- Attestation evidence formats and trust-root lifecycle.
+- Distributed replay coordinator consistency and partition behavior.
+- Resource-specific idempotency and reconciliation.
+- Audit storage, independent integrity keys, retention, and privacy controls.
+- Break-glass authority and multi-party approval.
+- Operation-risk classification and performance budgets.
+
+## 15. Research position
+
+ZT-AEF's intended contribution is a coherent, testable architecture for separating AI capability from authority over consequential external execution, with explicit identity, request, audience, gateway, replay, sink-outcome, and audit requirements. Related systems already address important parts of this problem. This specification does not claim universal novelty or superiority. Its value must be established through precise protocol design, reproducible implementation, adversarial evaluation, comparative analysis, and independent review.
+
+**Author: Anirban Chowdhury**
