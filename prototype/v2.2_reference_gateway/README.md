@@ -26,5 +26,5 @@ python -m unittest discover -s tests -v
 - Audit is an in-memory HMAC hash chain, not independently hosted append-only storage.
 - The demo sink does not prove all network paths are mediated. Production must remove direct model/agent credentials, isolate resources, and allow only authenticated PEP identities.
 - Human approval UI, identity provider, policy administration, revocation, attestation, key rotation, and operational hardening are not implemented.
-- UNKNOWN is surfaced as UNKNOWN; real adapters need sink-native idempotency and reconciliation.
+- Adapter exceptions after dispatch are surfaced as UNKNOWN, with the nonce retained; real adapters need sink-native idempotency and reconciliation. The request parameters/context are detached and frozen at construction to prevent caller-side mutation after approval.
 - These tests establish only the behaviors exercised in this prototype. They are not a formal proof, certification, or guarantee against every jailbreak or bypass.
