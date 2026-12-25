@@ -71,10 +71,11 @@ class DynamicApprovalTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "INVALID_APPROVER_SIGNATURE"):
             self.validate(request(), (forged,))
 
-    def test_private_key_cannot_be_replaced_by_public_key(self):
+    def test_public_key_material_cannot_forge_approver_signature(self):
         req = request()
-        with self.assertRaises(Exception):
-            sign_approval("alice", req, PUBLIC["alice"], now=NOW)
+        forged = sign_approval("alice", req, PUBLIC["alice"], now=NOW)
+        with self.assertRaisesRegex(PermissionError, "INVALID_APPROVER_SIGNATURE"):
+            self.validate(req, (forged,))
 
     def test_expired_approval_denied(self):
         req = request()
@@ -162,10 +163,11 @@ class DynamicApprovalTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "POLICY_VERSION_MISMATCH"):
             verify_dynamic_resource_artifact(forged, req, ISSUER_PUBLIC, now=NOW)
 
-    def test_issuer_private_key_is_required_to_mint_resource_artifact(self):
+    def test_public_key_material_cannot_forge_resource_capability(self):
         req = request()
-        with self.assertRaises(Exception):
-            issue_resource_artifact(req, ("alice",), ISSUER_PUBLIC, now=NOW)
+        forged = issue_resource_artifact(req, ("alice",), ISSUER_PUBLIC, now=NOW)
+        with self.assertRaisesRegex(PermissionError, "INVALID_AUTHORIZATION_SIGNATURE"):
+            verify_dynamic_resource_artifact(forged, req, ISSUER_PUBLIC, now=NOW)
 
 if __name__ == "__main__":
     unittest.main()
