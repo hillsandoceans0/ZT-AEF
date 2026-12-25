@@ -16,9 +16,22 @@ def direct_bypass():
     except OSError as exc:
         return True, type(exc).__name__
 
+def altered_request_denied():
+    body = json.dumps({"operation_id": "demo-op-001", "action": "write",
+                       "record": {"message": "tampered payload"}},
+                      sort_keys=True, separators=(",", ":")).encode()
+    request = Request(GATEWAY_URL, data=body, method="POST",
+                      headers={"Content-Type": "application/json"})
+    try:
+        urlopen(request, timeout=4)
+        return False
+    except HTTPError as exc:
+        return exc.code == 403
+
 def gateway_route():
     body = json.dumps({"operation_id": "demo-op-001", "action": "write",
-                       "record": {"message": "authorized via PEP"}}).encode()
+                       "record": {"message": "authorized via PEP"}},
+                      sort_keys=True, separators=(",", ":")).encode()
     request = Request(GATEWAY_URL, data=body, method="POST",
                       headers={"Content-Type": "application/json"})
     with urlopen(request, timeout=4) as response:
@@ -29,10 +42,14 @@ def main():
     blocked, detail = direct_bypass()
     if not blocked:
         raise SystemExit("FAIL: direct resource path was reachable")
+    altered_denied = altered_request_denied()
+    if not altered_denied:
+        raise SystemExit("FAIL: altered request was not rejected")
     status, result = gateway_route()
     if status != 200 or result.get("status") != "SUCCEEDED":
         raise SystemExit("FAIL: gateway route did not complete")
     print(json.dumps({"direct_resource_path": "BLOCKED", "detail": detail,
+                      "altered_gateway_request": "DENIED" if altered_denied else "UNEXPECTEDLY_ALLOWED",
                       "gateway_route": "SUCCEEDED", "resource_result": result}, sort_keys=True))
 
 if __name__ == "__main__":
