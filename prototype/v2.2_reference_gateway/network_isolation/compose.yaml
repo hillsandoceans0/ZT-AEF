@@ -6,7 +6,6 @@ services:
       AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-demo-agent-evidence-key-change-me}
       PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
       RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
-      MONITOR_URL: http://monitor:8090
     volumes:
       - ../monitor_service.py:/app/monitor_service.py:ro
       - ../discrepancy_monitor.py:/app/discrepancy_monitor.py:ro
@@ -24,12 +23,15 @@ services:
     environment:
       RESOURCE_AUTHORIZATION_KEY: ${RESOURCE_AUTHORIZATION_KEY:-demo-resource-verification-key-change-me}
       RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
+      MONITOR_URL: http://monitor:8090
     volumes:
       - ./resource_service.py:/app/resource_service.py:ro
       - ./resource_authorization.py:/app/resource_authorization.py:ro
     networks:
       resource_net:
         ipv4_address: 172.30.0.10
+    depends_on:
+      monitor: {condition: service_healthy}
     read_only: true
     security_opt: [no-new-privileges:true]
     healthcheck:
