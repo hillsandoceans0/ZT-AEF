@@ -56,6 +56,7 @@ def verify_payload(public_key: bytes, value: Any, signature: str) -> bool:
 @dataclass(frozen=True)
 class Approval:
     approver_id: str
+    key_id: str
     request_digest: str
     decision: str
     approved_at: int
@@ -65,6 +66,7 @@ class Approval:
     def payload(self) -> dict[str, Any]:
         return {
             "approver_id": self.approver_id,
+            "key_id": self.key_id,
             "request_digest": self.request_digest,
             "decision": self.decision,
             "approved_at": self.approved_at,
@@ -113,10 +115,12 @@ class ApprovalPolicy:
 
 
 def sign_approval(approver_id: str, request: Mapping[str, Any], private_key: bytes,
-                  *, now: int, ttl: int = 300, decision: str = "APPROVE") -> Approval:
+                  *, now: int, ttl: int = 300, decision: str = "APPROVE",
+                  key_id: str = "v1") -> Approval:
     """Test harness signer; production must bind signing to an authenticated human action."""
     payload = {
         "approver_id": approver_id,
+        "key_id": key_id,
         "request_digest": digest(request),
         "decision": decision,
         "approved_at": now,
