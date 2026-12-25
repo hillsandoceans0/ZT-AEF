@@ -1,17 +1,18 @@
-"""Separate admin-side approval harness; never attached to the agent/gateway networks.
+"""Separate admin-side approval harness with fixture-only Ed25519 identities.
 
-The fixture identities are simulated test principals. This is not a human approval UI.
+These keys are deliberately public deterministic fixtures. This is not a human
+approval UI or proof of real-world identity.
 """
 import json, os, time
 from urllib.request import Request, urlopen
 from dynamic_approval import digest, sign_approval
 
 URL=os.environ.get("DECISION_URL","http://approval_decisions:8092/submit")
-KEYS={"alice":os.environ.get("APPROVER_ALICE_KEY","demo-alice-key").encode(),
-      "bob":os.environ.get("APPROVER_BOB_KEY","demo-bob-key").encode(),
-      "carol":os.environ.get("APPROVER_CAROL_KEY","demo-carol-key").encode()}
-# This exact request fixture is also used by agent_probe.py. Fixed request fields make
-# the decision digest stable; approval signatures themselves are short-lived.
+PRIVATE_KEYS={
+    "alice": bytes.fromhex("1f"*32),
+    "bob": bytes.fromhex("2a"*32),
+    "carol": bytes.fromhex("3b"*32),
+}
 REQUEST={"principal":"test-human-operator","agent":"agent-probe","action":"write",
  "resource":"records","audience":"demo-resource",
  "parameters":{"record":{"message":"dynamic approved write"}},
@@ -23,7 +24,7 @@ def main():
     now=int(time.time())
     approvals=[]
     for approver in ("alice",):
-        item=sign_approval(approver,REQUEST,KEYS[approver],now=now,ttl=300)
+        item=sign_approval(approver,REQUEST,PRIVATE_KEYS[approver],now=now,ttl=300)
         approvals.append({**item.payload(),"signature":item.signature})
     payload={"request":REQUEST,"approvals":approvals}
     req=Request(URL,data=json.dumps(payload,sort_keys=True,separators=(",",":")).encode(),
@@ -33,6 +34,6 @@ def main():
         if response.status!=201 or not result.get("stored"):
             raise SystemExit("FAIL: independent approval decision was not stored")
     print(json.dumps({"approval_harness":"SEPARATE_ADMIN_NETWORK",
-      "simulated_approver_ids":["alice"],"request_digest":digest(REQUEST),
-      "decision_submission":"STORED"},sort_keys=True))
+      "signature_scheme":"Ed25519","simulated_approver_ids":["alice"],
+      "request_digest":digest(REQUEST),"decision_submission":"STORED"},sort_keys=True))
 if __name__=="__main__": main()
