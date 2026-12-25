@@ -71,6 +71,12 @@ class DynamicApprovalTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "INVALID_APPROVER_SIGNATURE"):
             self.validate(request(), (forged,))
 
+    def test_key_id_is_covered_by_approval_signature(self):
+        item = approvals(request())[0]
+        changed = replace(item, key_id="alice-v2")
+        with self.assertRaisesRegex(PermissionError, "INVALID_APPROVER_SIGNATURE"):
+            self.validate(request(), (changed,))
+
     def test_public_key_material_cannot_forge_approver_signature(self):
         req = request()
         forged = sign_approval("alice", req, PUBLIC["alice"], now=NOW)
