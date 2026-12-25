@@ -17,19 +17,36 @@ services:
       interval: 2s
       timeout: 2s
       retries: 15
+  approval_decisions:
+    image: python:3.12-slim
+    command: ["python","/app/approval_decision_service.py"]
+    volumes:
+      - ./approval_decision_service.py:/app/approval_decision_service.py:ro
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+    networks: [approval_admin_net]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8092),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
   approval_authority:
     image: python:3.12-slim
     command: ["python","/app/approval_authority_service.py"]
     environment:
       RESOURCE_AUTHORIZATION_KEY: ${RESOURCE_AUTHORIZATION_KEY:-demo-resource-verification-key-change-me}
       APPROVAL_POLICY_VERSION: policy-dynamic-1
+      DECISION_URL: http://approval_decisions:8092
       APPROVER_ALICE_KEY: ${APPROVER_ALICE_KEY:-demo-alice-key}
       APPROVER_BOB_KEY: ${APPROVER_BOB_KEY:-demo-bob-key}
       APPROVER_CAROL_KEY: ${APPROVER_CAROL_KEY:-demo-carol-key}
     volumes:
       - ./approval_authority_service.py:/app/approval_authority_service.py:ro
       - ./dynamic_approval.py:/app/dynamic_approval.py:ro
-    networks: [gateway_auth_net]
+    networks: [gateway_auth_net,approval_admin_net]
+    depends_on:
+      approval_decisions: {condition: service_healthy}
     read_only: true
     security_opt: [no-new-privileges:true]
     healthcheck:
@@ -37,6 +54,22 @@ services:
       interval: 2s
       timeout: 2s
       retries: 15
+  approval_probe:
+    image: python:3.12-slim
+    command: ["python","/app/approval_probe.py"]
+    environment:
+      DECISION_URL: http://approval_decisions:8092/submit
+      APPROVER_ALICE_KEY: ${APPROVER_ALICE_KEY:-demo-alice-key}
+      APPROVER_BOB_KEY: ${APPROVER_BOB_KEY:-demo-bob-key}
+      APPROVER_CAROL_KEY: ${APPROVER_CAROL_KEY:-demo-carol-key}
+    volumes:
+      - ./approval_probe.py:/app/approval_probe.py:ro
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+    networks: [approval_admin_net]
+    depends_on:
+      approval_decisions: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
   resource:
     image: python:3.12-slim
     command: ["python", "/app/resource_service.py"]
@@ -108,11 +141,14 @@ services:
     depends_on:
       gateway: {condition: service_healthy}
       monitor: {condition: service_healthy}
+      approval_probe: {condition: service_completed_successfully}
     read_only: true
     security_opt: [no-new-privileges:true]
 networks:
   agent_net:
   gateway_auth_net:
+    internal: true
+  approval_admin_net:
     internal: true
   resource_net:
     internal: true
