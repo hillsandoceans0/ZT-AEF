@@ -33,3 +33,10 @@ python -m unittest discover -s tests -v
 ## Self-model and authority
 
 ZT-AEF does not prohibit persistent self-models, metacognition, reflection, or autonomous planning. These may improve an agent's ability to understand its own capabilities, uncertainty, goals, and mistakes. They do not grant execution authority. A self-aware or highly capable agent is still treated as potentially compromised or mistaken; only the independent authorization and PEP path can authorize a protected effect. Self-awareness is not a security credential and cannot replace human approval.
+
+
+## Independent discrepancy monitor (research prototype)
+
+`discrepancy_monitor.py` compares signed evidence from three distinct reporting roles: agent intent, PEP authorization, and resource-side effect. It checks operation identity, request digest agreement, source authenticity, freshness, expected event type/outcome, and missing or duplicate evidence. A discrepancy quarantines the operation scope until an independent reconciliation is explicitly recorded. Eight unit tests cover consistent evidence, missing authorization, digest disagreement, evidence tampering, denied authorization paired with an effect, stale telemetry, duplicate sources, and quarantine release.
+
+Run with the same unittest command above. The monitor's HMAC keys are test fixtures and must be provisioned independently; using shared keys does not provide strong source independence. The current monitor is a deterministic prototype, not a production sensor network, real-time watchdog, or proof that all attacks are observable. In particular, it does not yet establish sensor independence, prevent resource writes itself, or guarantee detection under common-mode compromise or telemetry suppression. The PEP remains the preventive enforcement boundary; the monitor is a detection and containment layer.
