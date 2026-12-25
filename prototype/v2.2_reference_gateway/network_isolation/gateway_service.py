@@ -1,10 +1,12 @@
-"""Minimal PEP proxy. It holds a pre-issued artifact, not the resource key."""
-import json, os, threading
+"""Minimal PEP proxy with independent resource authorization and monitor event."""
+import hashlib, hmac, json, os, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 RESOURCE_URL=os.environ.get("RESOURCE_URL","http://resource:8081/write")
+MONITOR_URL=os.environ.get("MONITOR_URL","http://monitor:8090")
+PEP_KEY=os.environ.get("PEP_EVIDENCE_KEY","demo-pep-evidence-key-change-me").encode()
 APPROVED_BODY=json.dumps({"operation_id":"demo-op-001","action":"write",
  "record":{"message":"authorized via PEP"}},sort_keys=True,separators=(",",":")).encode()
 RESOURCE_AUTHORIZATION=json.dumps({"payload":{
@@ -16,6 +18,13 @@ RESOURCE_AUTHORIZATION=json.dumps({"payload":{
  sort_keys=True,separators=(",",":"))
 used=set(); lock=threading.Lock()
 
+def canonical(value):
+    return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
+def post_json(url,obj):
+    req=Request(url,data=json.dumps(obj,sort_keys=True).encode(),method="POST",
+                headers={"Content-Type":"application/json"})
+    with urlopen(req,timeout=3) as response: return response.read()
+
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path!="/execute": self.send_error(404); return
@@ -24,10 +33,19 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             if "demo-op-001" in used: self.send_error(409,"gateway operation already consumed"); return
             used.add("demo-op-001")
+        payload={"source":"pep","event_type":"AUTHORIZATION","operation_id":"demo-op-001",
+                 "request_digest":"63759d58a289a33e495d53e94dd0d50b57f910099a3e7a97329c206c557daf4f",
+                 "outcome":"ALLOW","observed_at":int(time.time())}
+        evidence={**payload,"signature":hmac.new(PEP_KEY,canonical(payload),hashlib.sha256).hexdigest()}
+        try:
+            post_json(MONITOR_URL+"/pep-authorization",{"evidence":evidence,
+                      "expected_digest":payload["request_digest"]})
+        except Exception:
+            self.send_error(503,"monitor unavailable; execution not dispatched"); return
         request=Request(RESOURCE_URL,data=body,method="POST",headers={
             "Content-Type":"application/json","X-Resource-Authorization":RESOURCE_AUTHORIZATION})
         try:
-            with urlopen(request,timeout=3) as response: payload,status=response.read(),response.status
+            with urlopen(request,timeout=4) as response: payload,status=response.read(),response.status
         except HTTPError as exc: status,payload=exc.code,exc.read()
         except Exception: self.send_error(502,"resource outcome requires reconciliation"); return
         self.send_response(status); self.send_header("Content-Type","application/json")
