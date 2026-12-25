@@ -6,7 +6,7 @@ This Docker Compose experiment separates the agent and protected resource into d
 - `resource` is attached only to `resource_net`, which is marked internal.
 - `gateway` is the only service attached to both networks.
 - The resource accepts writes only when it receives the PEP identity secret. That secret is provided to the gateway and resource, **not** to the agent.
-- The agent probe first attempts a direct TCP connection to the resource and expects it to fail; it then exercises the gateway route.
+- The agent probe first attempts direct TCP connections using both the resource DNS name and a known static resource IP; both must fail before it exercises the gateway route.
 
 The gateway accepts only one exact, fixed request fixture and consumes its operation ID once. The fixture represents an out-of-band pre-approved test vector; it is **not** a live human-approval workflow. The approval and gateway HMAC/quorum semantics remain covered separately by the reference-gateway unit tests. The agent receives neither the resource identity secret nor any approval secret.
 
