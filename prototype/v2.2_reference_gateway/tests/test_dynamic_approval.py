@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'network_isolation'
 
 from dynamic_approval import (
     ApprovalDenied, ApprovalPolicy, issue_resource_artifact, sign_approval,
+    verify_dynamic_resource_artifact, mac,
 )
 
 NOW = 1_800_000_000
@@ -111,6 +112,49 @@ class DynamicApprovalTests(unittest.TestCase):
                              allow_nan=False).encode()).hexdigest())
         self.assertEqual(token["payload"]["audience"], "demo-resource")
         self.assertEqual(token["payload"]["expires_at"], NOW + 90)
+
+
+    def resource_token(self, req, *, ttl=90):
+        ids = self.validate(req, approvals(req))
+        return issue_resource_artifact(req, ids, b"issuer-test-key", now=NOW, ttl=ttl)
+
+    def test_resource_verifier_accepts_exact_request(self):
+        req = request()
+        token = self.resource_token(req)
+        verified = verify_dynamic_resource_artifact(
+            token, req, b"issuer-test-key", now=NOW)
+        self.assertEqual(verified["operation_id"], req["operation_id"])
+
+    def test_resource_verifier_rejects_parameter_mutation(self):
+        req = request()
+        token = self.resource_token(req)
+        changed = request(parameters={"record": {"value": 99}})
+        with self.assertRaisesRegex(ApprovalDenied, "REQUEST_DIGEST_MISMATCH"):
+            verify_dynamic_resource_artifact(token, changed, b"issuer-test-key", now=NOW)
+
+    def test_resource_verifier_rejects_expired_artifact(self):
+        req = request()
+        token = self.resource_token(req, ttl=-1)
+        with self.assertRaisesRegex(ApprovalDenied, "EXPIRED"):
+            verify_dynamic_resource_artifact(token, req, b"issuer-test-key", now=NOW)
+
+    def test_resource_verifier_rejects_wrong_audience_even_with_valid_signature(self):
+        req = request()
+        token = self.resource_token(req)
+        payload = dict(token["payload"])
+        payload["audience"] = "other-resource"
+        forged_for_test = {"payload": payload, "signature": mac(b"issuer-test-key", payload)}
+        with self.assertRaisesRegex(ApprovalDenied, "AUDIENCE_MISMATCH"):
+            verify_dynamic_resource_artifact(forged_for_test, req, b"issuer-test-key", now=NOW)
+
+    def test_resource_verifier_rejects_policy_version_mismatch(self):
+        req = request()
+        token = self.resource_token(req)
+        payload = dict(token["payload"])
+        payload["policy_version"] = "stale-policy"
+        forged_for_test = {"payload": payload, "signature": mac(b"issuer-test-key", payload)}
+        with self.assertRaisesRegex(ApprovalDenied, "POLICY_VERSION_MISMATCH"):
+            verify_dynamic_resource_artifact(forged_for_test, req, b"issuer-test-key", now=NOW)
 
 
 if __name__ == "__main__":
