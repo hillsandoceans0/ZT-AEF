@@ -1,51 +1,37 @@
-"""Minimal PEP proxy. Demo-only fixed operator approval is held outside the agent."""
-import hashlib
-import json
-import os
-import threading
+"""Minimal PEP proxy. It holds a pre-issued artifact, not the resource key."""
+import json, os, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
-RESOURCE_URL = os.environ.get("RESOURCE_URL", "http://resource:8081/write")
-RESOURCE_TOKEN = os.environ["RESOURCE_SHARED_TOKEN"]
-APPROVED_BODY = json.dumps({"operation_id": "demo-op-001", "action": "write",
-                            "record": {"message": "authorized via PEP"}},
-                           sort_keys=True, separators=(",", ":")).encode()
-used = set()
-lock = threading.Lock()
+RESOURCE_URL=os.environ.get("RESOURCE_URL","http://resource:8081/write")
+APPROVED_BODY=json.dumps({"operation_id":"demo-op-001","action":"write",
+ "record":{"message":"authorized via PEP"}},sort_keys=True,separators=(",",":")).encode()
+RESOURCE_AUTHORIZATION=json.dumps({"payload":{
+ "audience":"demo-resource","expires_at":4102444800,
+ "issuer":"ztaef-demo-approval-authority","operation_id":"demo-op-001",
+ "policy_version":"demo-policy-v1",
+ "request_digest":"63759d58a289a33e495d53e94dd0d50b57f910099a3e7a97329c206c557daf4f"},
+ "signature":"390b34ce1728d78a5a77e10fb0143956b92c9148334eba01bd725ad9fa05a025"},
+ sort_keys=True,separators=(",",":"))
+used=set(); lock=threading.Lock()
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path != "/execute":
-            self.send_error(404)
-            return
-        size = int(self.headers.get("Content-Length", "0"))
-        body = self.rfile.read(size) or b"{}"
-        # A fixed, out-of-band approved request fixture; not a live approval system.
-        if body != APPROVED_BODY:
-            self.send_error(403, "request is outside the pre-approved fixture")
-            return
+        if self.path!="/execute": self.send_error(404); return
+        size=int(self.headers.get("Content-Length","0")); body=self.rfile.read(size) or b"{}"
+        if body!=APPROVED_BODY: self.send_error(403,"request is outside the pre-approved fixture"); return
         with lock:
-            if "demo-op-001" in used:
-                self.send_error(409, "operation already consumed")
-                return
+            if "demo-op-001" in used: self.send_error(409,"gateway operation already consumed"); return
             used.add("demo-op-001")
+        request=Request(RESOURCE_URL,data=body,method="POST",headers={
+            "Content-Type":"application/json","X-Resource-Authorization":RESOURCE_AUTHORIZATION})
         try:
-            request = Request(RESOURCE_URL, data=body, method="POST",
-                              headers={"Content-Type": "application/json",
-                                       "X-PEP-Identity": RESOURCE_TOKEN})
-            with urlopen(request, timeout=3) as response:
-                payload, status = response.read(), response.status
-        except Exception:
-            self.send_error(502, "resource outcome requires reconciliation")
-            return
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+            with urlopen(request,timeout=3) as response: payload,status=response.read(),response.status
+        except HTTPError as exc: status,payload=exc.code,exc.read()
+        except Exception: self.send_error(502,"resource outcome requires reconciliation"); return
+        self.send_response(status); self.send_header("Content-Type","application/json")
+        self.send_header("Content-Length",str(len(payload))); self.end_headers(); self.wfile.write(payload)
+    def log_message(self,*_): pass
 
-    def log_message(self, *_):
-        pass
-
-ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+ThreadingHTTPServer(("0.0.0.0",8080),Handler).serve_forever()
