@@ -312,3 +312,16 @@ A Docker Compose topology experiment is provided at `prototype/v2.2_reference_ga
 The probe attempts (a) direct TCP access from the agent to the resource, (b) a modified request through the gateway, and (c) the exact pre-approved fixture through the gateway. The expected outcomes are direct path blocked, altered request denied, and exact fixture accepted. The fixture is a static out-of-band test vector, not a live human approval service.
 
 The CI workflow runs this experiment separately from the 16 Python unit tests. A passing run supports only the tested container topology and routes. It does not prove host-level isolation, complete mediation across all deployment paths, resistance to privileged-container or host compromise, or production security. The Docker topology, image provenance, host controls, and all real resource routes require independent review and adversarial testing.
+
+
+## 22. Self-model, metacognition, and authority separation
+
+ZT-AEF does not require an agent to be non-autonomous, non-reflective, or incapable of maintaining a persistent self-model. An agent may monitor its internal state, represent its capabilities and limitations, track goals and commitments, detect uncertainty, critique prior decisions, and propose corrective actions. These are properties of the intelligence and deliberation plane.
+
+A self-model is **not an authorization credential**. The agent's claim that it is self-aware, aligned, confident, benevolent, or certain has no authority-bearing effect. It cannot create identity, proof of possession, attestation, human approval, policy permission, audience scope, freshness, or gateway acceptance. Nor may the agent infer consent from its own goals or from a user's general relationship with it.
+
+The threat model must continue to treat even a highly capable, persistent, self-monitoring agent as potentially compromised or mistaken. Prompt injection, malicious inputs, software compromise, credential theft, tool-adapter compromise, and policy manipulation remain relevant. Self-monitoring may improve detection and recovery, but it is not a preventive security boundary.
+
+**Authority-separation invariant:** changes in model capability, autonomy, self-model quality, or claimed awareness do not change the execution authority granted by policy. Consequential actions remain subject to exact-request authorization, independent PEP enforcement, and the configured human approval rule. A jailbreak may influence what the agent proposes; it must not grant permission to execute.
+
+This separation allows research into machine self-models and autonomous reasoning without making speculative claims about consciousness or relying on consciousness as a security mechanism.
