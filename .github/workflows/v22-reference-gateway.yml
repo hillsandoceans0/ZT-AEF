@@ -1,0 +1,28 @@
+name: v2.2 Reference Gateway Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v22-reference-gateway.yml"
+  push:
+    branches: [architecture/v2.2-unified-security]
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v22-reference-gateway.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  reference-gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run reference gateway tests
+        working-directory: prototype/v2.2_reference_gateway
+        run: python -m unittest discover -s tests -v
