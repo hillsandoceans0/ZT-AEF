@@ -12,7 +12,7 @@ BODY={"operation_id":"demo-op-001","action":"write","record":{"message":"authori
 def canonical(value):
     return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
 def post(url,obj):
-    req=Request(url,data=json.dumps(obj,sort_keys=True).encode(),method="POST",
+    req=Request(url,data=json.dumps(obj,sort_keys=True,separators=(",",":")).encode(),method="POST",
                 headers={"Content-Type":"application/json"})
     try:
         with urlopen(req,timeout=4) as response: return response.status,json.loads(response.read())
