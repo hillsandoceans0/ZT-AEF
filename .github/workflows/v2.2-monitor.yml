@@ -2,14 +2,20 @@ name: ZT-AEF v2.2 gateway and monitor tests
 
 on:
   push:
-    branches: [architecture/v2.2-unified-security]
+    branches: [main]
     paths:
       - "prototype/v2.2_reference_gateway/**"
       - ".github/workflows/v2.2-monitor.yml"
   pull_request:
+    branches: [main]
     paths:
       - "prototype/v2.2_reference_gateway/**"
       - ".github/workflows/v2.2-monitor.yml"
+
+# Keep only the newest validation run for this workflow and PR/branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

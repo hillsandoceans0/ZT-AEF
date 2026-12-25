@@ -7,10 +7,15 @@ on:
       - "prototype/v2.2_reference_gateway/**"
       - ".github/workflows/v22-reference-gateway.yml"
   push:
-    branches: [architecture/v2.2-unified-security]
+    branches: [main]
     paths:
       - "prototype/v2.2_reference_gateway/**"
       - ".github/workflows/v22-reference-gateway.yml"
+
+# Keep only the newest validation run for this workflow and PR/branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
