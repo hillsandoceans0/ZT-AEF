@@ -380,3 +380,12 @@ The network-isolation experiment now adds an authorization check at the protecte
 This addresses a trust gap in the earlier demonstration: a gateway that can reach the resource is not, by that fact alone, sufficient authority to write. A gateway that changes request content cannot produce a matching artifact using only the gateway-held fixture.
 
 **Prototype boundary:** the HMAC verification key is a demo secret supplied only to the resource container; the authorization artifact is a static pre-issued fixture. The resource replay set and receipt sequence are in-memory and single-process. The HMAC receipt is not durable audit or non-repudiation. The static artifact can be replayed until consumed, and this milestone does not test every compromised-gateway or telemetry-suppression scenario. This is a resource-side enforcement prototype, not proof of production security or universal bypass prevention. The next verification step is to test the resource endpoint directly from a compromised-gateway position with absent, forged, mutated, and replayed artifacts, then connect resource receipts to the discrepancy monitor.
+
+
+## 26. Resource-receipt integration with discrepancy monitoring
+
+The discrepancy-monitor prototype now has a receipt adapter that verifies the protected resource's signed receipt before converting it into the monitor's resource-effect evidence format. Invalid or modified receipts are rejected before they can be treated as evidence. This establishes a tested data-contract boundary between the resource-side effect receipt and discrepancy evaluation.
+
+The Python suite now contains **34 tests**: 16 reference-gateway tests, 10 discrepancy-monitor/receipt-adapter tests, and 8 resource-authorization tests. The resource authorization unit suite passed in the latest workflow, and the Docker network-path experiment passed in workflow run https://github.com/hillsandoceans0/ZT-AEF/actions/runs/51795761683.
+
+**Remaining integration boundary:** the Docker services do not yet stream their live agent, PEP, and resource events into a continuously running monitor. Receipt conversion is tested, but persistent event transport, independent durable storage, active capability revocation/containment, telemetry-loss handling, compromised-gateway probes, and detection-latency measurement remain open. No claim of end-to-end monitoring or production containment is made.
