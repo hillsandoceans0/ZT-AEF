@@ -176,3 +176,4 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+\nvolumes:\n  monitor_data:\n
