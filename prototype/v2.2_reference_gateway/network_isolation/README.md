@@ -121,3 +121,19 @@ The unit tests include a no-follow-up-request experiment: one source event is in
 ## Concurrent resource-instance replay test
 
 A new concurrency test opens 12 independent `ResourceQuarantine` instances against the same SQLite database and races the same operation ID. The expected single-winner property is one committed effect and 11 replay rejections. This validates atomic arbitration for multiple processes/instances sharing one SQLite file on one host; it is not distributed consensus and does not cover independent hosts or replicated databases.
+
+
+## Containment delivery outbox and retry
+
+The monitor now persists quarantine-delivery work in a SQLite outbox alongside its discrepancy and quarantine records. Every finding creates or refreshes a pending outbox entry. The background sweeper processes pending entries on every pass, not only on the pass that first detects a timeout.
+
+For each delivery attempt the monitor records:
+- attempt count and last-attempt timestamp;
+- last result (`APPLIED`, `DELIVERY_FAILED`, or `DELIVERY_UNCONFIRMED`);
+- durable acknowledgement timestamp when the resource confirms the quarantine latch is active.
+
+A failed or unconfirmed delivery remains pending and is retried on the next sweep interval. An acknowledged delivery is not retried. The outbox survives monitor process restarts while the named monitor volume is retained. Immediate request-path containment uses the same durable attempt recorder. The `/status/{operation_id}` response includes `containment_delivery` metadata so operators can distinguish a recorded finding from confirmed resource enforcement.
+
+The integration workflow order is intentional: first a fully evidenced legitimate operation must succeed; then the compromised-gateway probe exercises a first-use pre-issued artifact that produces a resource receipt without matching agent/PEP evidence; finally the quarantine probe waits beyond the missing-evidence deadline without polling monitor status and verifies that the resource has been quarantined by the background sweeper. Running the adversarial probe first would correctly quarantine the shared resource and make the subsequent legitimate-write test fail.
+
+The outbox provides durable at-least-once delivery attempts, not exactly-once network delivery. The resource quarantine command is idempotent at the latch, so retries are safe for this action. This remains single-host SQLite coordination; database loss, monitor/host compromise, permanent network partition, and unbounded resource unavailability remain outside the demonstrated guarantees.
