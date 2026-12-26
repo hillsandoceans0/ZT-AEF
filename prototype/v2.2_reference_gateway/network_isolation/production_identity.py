@@ -181,6 +181,14 @@ class DurableIdentityRegistry:
                     revoked_at INTEGER,
                     PRIMARY KEY (issuer, subject)
                 );
+                CREATE TABLE IF NOT EXISTS enrollment_key_history (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    issuer TEXT NOT NULL, subject TEXT NOT NULL,
+                    old_key_id TEXT NOT NULL, old_kms_key_id TEXT NOT NULL,
+                    old_public_key_b64 TEXT NOT NULL, old_valid_from INTEGER NOT NULL,
+                    old_valid_until INTEGER NOT NULL, rotated_at INTEGER NOT NULL,
+                    new_key_id TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS auth_token_uses (
                     issuer TEXT NOT NULL,
                     token_id TEXT NOT NULL,
@@ -300,6 +308,55 @@ class DurableIdentityRegistry:
                 "reason": reason}, now)
             db.commit()
 
+    def rotate_key(self, *, issuer: str, subject: str, key_id: str,
+                   kms_key_id: str, public_key_b64: str, valid_from: int,
+                   valid_until: int, now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        if (not all(isinstance(value, str) and value for value in
+                    (issuer, subject, key_id, kms_key_id, public_key_b64))
+                or isinstance(valid_from, bool) or not isinstance(valid_from, int)
+                or isinstance(valid_until, bool) or not isinstance(valid_until, int)
+                or not valid_from <= now < valid_until):
+            raise IdentityBoundaryError('INVALID_KEY_ROTATION_RECORD')
+        try:
+            raw_key = base64.b64decode(public_key_b64, validate=True)
+        except Exception as exc:
+            raise IdentityBoundaryError('INVALID_ROTATION_PUBLIC_KEY') from exc
+        if len(raw_key) != 32:
+            raise IdentityBoundaryError('INVALID_ROTATION_PUBLIC_KEY')
+        with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT * FROM enrollments WHERE issuer=? AND subject=?',
+                             (issuer, subject)).fetchone()
+            if row is None:
+                db.rollback()
+                raise IdentityBoundaryError('IDENTITY_NOT_ENROLLED')
+            if row['status'] != 'ACTIVE':
+                db.rollback()
+                raise IdentityBoundaryError('IDENTITY_REVOKED')
+            if key_id == row['key_id'] or kms_key_id == row['kms_key_id']:
+                db.rollback()
+                raise IdentityBoundaryError('KEY_ROTATION_REQUIRES_NEW_KEY_VERSION')
+            db.execute('''INSERT INTO enrollment_key_history(
+                issuer,subject,old_key_id,old_kms_key_id,old_public_key_b64,
+                old_valid_from,old_valid_until,rotated_at,new_key_id
+                ) VALUES(?,?,?,?,?,?,?,?,?)''',
+                (issuer, subject, row['key_id'], row['kms_key_id'], row['public_key_b64'],
+                 row['valid_from'], row['valid_until'], now, key_id))
+            db.execute('''UPDATE enrollments SET key_id=?,kms_key_id=?,public_key_b64=?,
+                valid_from=?,valid_until=? WHERE issuer=? AND subject=?''',
+                (key_id, kms_key_id, public_key_b64, valid_from, valid_until, issuer, subject))
+            self._audit(db, {'type':'IDENTITY_KEY_ROTATED','issuer':issuer,'subject':subject,
+                'old_key_id':row['key_id'],'new_key_id':key_id,'new_kms_key_id':kms_key_id}, now)
+            db.commit()
+
+    def key_history(self, issuer: str, subject: str):
+        with self._connect() as db:
+            rows = db.execute('''SELECT old_key_id,old_kms_key_id,old_public_key_b64,
+                old_valid_from,old_valid_until,rotated_at,new_key_id
+                FROM enrollment_key_history WHERE issuer=? AND subject=? ORDER BY sequence''',
+                (issuer, subject)).fetchall()
+        return [dict(row) for row in rows]
     def consume_auth_token(self, *, issuer: str, token_id: str,
                            request_digest: str, now: int):
         """Atomically enforce one approval use per OIDC token (jti)."""
@@ -519,6 +576,41 @@ class IdentityAdminService:
             "status": "ACTIVE",
         }
 
+
+    def rotate_key(self, *, authorizations: list[str], issuer: str, subject: str,
+                   key_id: str, kms_key_id: str, valid_from: int,
+                   valid_until: int, now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        identity = self.registry.get_active(issuer, subject, now=now)
+        required = 2 if identity["role"] == "BOARD" else 1
+        if not isinstance(authorizations, list) or len(authorizations) != required:
+            raise IdentityBoundaryError("INVALID_KEY_ROTATION_ADMIN_QUORUM")
+        claims = [self._admin_claims(token) for token in authorizations]
+        subjects = {(item["iss"], item["sub"]) for item in claims}
+        if len(subjects) != required:
+            raise IdentityBoundaryError("DISTINCT_IDENTITY_ADMINS_REQUIRED")
+        if (issuer, subject) in subjects:
+            raise IdentityBoundaryError("SELF_KEY_ROTATION_FORBIDDEN")
+        public_key = self.signer.public_key(kms_key_id)
+        public_key_b64 = base64.b64encode(public_key).decode("ascii")
+        request_digest = hashlib.sha256(canonical({
+            "action": "ROTATE_KEY", "issuer": issuer, "subject": subject,
+            "key_id": key_id, "kms_key_id": kms_key_id,
+            "public_key_sha256": hashlib.sha256(public_key).hexdigest(),
+            "valid_from": valid_from, "valid_until": valid_until,
+        })).hexdigest()
+        for item in claims:
+            self.registry.consume_auth_token(
+                issuer=item["iss"], token_id=item["jti"],
+                request_digest=request_digest, now=now)
+        self.registry.rotate_key(
+            issuer=issuer, subject=subject, key_id=key_id, kms_key_id=kms_key_id,
+            public_key_b64=public_key_b64, valid_from=valid_from,
+            valid_until=valid_until, now=now)
+        return {"issuer": issuer, "subject": subject, "key_id": key_id,
+                "kms_key_id": kms_key_id, "status": "ACTIVE",
+                "rotated_by": sorted(item["iss"] + "|" + item["sub"] for item in claims)}
+
     def revoke(self, *, authorization: str, issuer: str, subject: str,
                reason: str, now: int | None = None):
         now = int(time.time()) if now is None else int(now)
@@ -537,3 +629,239 @@ class IdentityAdminService:
             issuer=issuer, subject=subject,
             actor=f"{claims['iss']}|{claims['sub']}", reason=reason, now=now)
         return {"issuer": issuer, "subject": subject, "status": "REVOKED"}
+
+
+class DurableHumanApprovalStore:
+    """Immutable request-bound approval envelopes with one-use consumption.
+
+    SQLite is a durable single-node reference backend. Multi-node deployments
+    must replace this store with a strongly consistent transactional database.
+    """
+    def __init__(self, database_path: str):
+        self.database_path = str(database_path)
+        Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database_path, timeout=30) as db:
+            db.execute("PRAGMA synchronous=FULL")
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS human_approvals (
+                    request_digest TEXT NOT NULL,
+                    approver_id TEXT NOT NULL,
+                    envelope_json TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    consumed_at INTEGER,
+                    PRIMARY KEY(request_digest, approver_id)
+                );
+                CREATE TABLE IF NOT EXISTS human_approval_audit (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    observed_at INTEGER NOT NULL,
+                    event_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+            """)
+
+    @staticmethod
+    def _audit(db, event, now):
+        row = db.execute(
+            "SELECT event_hash FROM human_approval_audit ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous = row[0] if row else "0" * 64
+        encoded = canonical(event).decode("utf-8")
+        digest = hashlib.sha256(previous.encode("ascii") + b"\\n" + encoded.encode()).hexdigest()
+        db.execute(
+            "INSERT INTO human_approval_audit(observed_at,event_json,previous_hash,event_hash) VALUES(?,?,?,?)",
+            (now, encoded, previous, digest),
+        )
+
+    def add(self, envelope: Mapping[str, Any], *, now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        if not isinstance(envelope, Mapping):
+            raise IdentityBoundaryError("APPROVAL_ENVELOPE_INVALID")
+        payload = {key: value for key, value in envelope.items() if key != "signature"}
+        signature = envelope.get("signature")
+        digest = payload.get("request_digest")
+        approver = payload.get("approver_id")
+        if (not isinstance(digest, str) or len(digest) != 64
+                or not isinstance(approver, str) or not approver
+                or not isinstance(signature, str) or not signature):
+            raise IdentityBoundaryError("APPROVAL_ENVELOPE_BINDING_INVALID")
+        encoded = canonical(dict(envelope)).decode("utf-8")
+        with sqlite3.connect(self.database_path, timeout=30, isolation_level=None) as db:
+            db.execute("PRAGMA busy_timeout=30000")
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                existing = db.execute(
+                    "SELECT envelope_json,consumed_at FROM human_approvals WHERE request_digest=? AND approver_id=?",
+                    (digest, approver),
+                ).fetchone()
+                event_type = "HUMAN_APPROVAL_RECORDED"
+                previous_hash = None
+                if existing is None:
+                    db.execute(
+                        "INSERT INTO human_approvals(request_digest,approver_id,envelope_json,created_at,consumed_at) VALUES(?,?,?,?,NULL)",
+                        (digest, approver, encoded, now),
+                    )
+                else:
+                    old_envelope = json.loads(existing[0])
+                    old_expiry = old_envelope.get("expires_at")
+                    expired = type(old_expiry) is int and old_expiry <= now
+                    if existing[1] is None and not expired:
+                        raise IdentityBoundaryError("APPROVAL_ALREADY_RECORDED")
+                    previous_hash = hashlib.sha256(existing[0].encode("utf-8")).hexdigest()
+                    db.execute(
+                        "UPDATE human_approvals SET envelope_json=?,created_at=?,consumed_at=NULL WHERE request_digest=? AND approver_id=?",
+                        (encoded, now, digest, approver),
+                    )
+                    event_type = "HUMAN_APPROVAL_REPLACED"
+                self._audit(db, {"type": event_type, "request_digest": digest,
+                    "approver_id": approver, "previous_envelope_sha256": previous_hash,
+                    "new_envelope_sha256": hashlib.sha256(encoded.encode("utf-8")).hexdigest()}, now)
+                db.commit()
+            except IdentityBoundaryError:
+                db.rollback()
+                raise
+            except sqlite3.IntegrityError as exc:
+                db.rollback()
+                raise IdentityBoundaryError("APPROVAL_ALREADY_RECORDED") from exc
+
+    def pending(self, request_digest: str):
+        if not isinstance(request_digest, str) or len(request_digest) != 64:
+            raise IdentityBoundaryError("REQUEST_DIGEST_INVALID")
+        with sqlite3.connect(self.database_path, timeout=30) as db:
+            rows = db.execute(
+                "SELECT envelope_json FROM human_approvals WHERE request_digest=? AND consumed_at IS NULL ORDER BY approver_id",
+                (request_digest,),
+            ).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
+    def consume(self, request_digest: str, approver_ids: list[str], *, now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        if (not isinstance(request_digest, str) or len(request_digest) != 64
+                or not isinstance(approver_ids, list) or not approver_ids
+                or any(not isinstance(value, str) or not value for value in approver_ids)
+                or len(approver_ids) != len(set(approver_ids))):
+            raise IdentityBoundaryError("APPROVAL_CONSUMPTION_BINDING_INVALID")
+        with sqlite3.connect(self.database_path, timeout=30, isolation_level=None) as db:
+            db.execute("PRAGMA busy_timeout=30000")
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN IMMEDIATE")
+            placeholders = ",".join("?" for _ in approver_ids)
+            rows = db.execute(
+                f"SELECT approver_id,consumed_at FROM human_approvals WHERE request_digest=? AND approver_id IN ({placeholders})",
+                [request_digest, *approver_ids],
+            ).fetchall()
+            if len(rows) != len(approver_ids) or any(row[1] is not None for row in rows):
+                db.rollback()
+                raise IdentityBoundaryError("APPROVAL_SET_MISSING_OR_ALREADY_CONSUMED")
+            db.execute(
+                f"UPDATE human_approvals SET consumed_at=? WHERE request_digest=? AND approver_id IN ({placeholders}) AND consumed_at IS NULL",
+                [now, request_digest, *approver_ids],
+            )
+            self._audit(db, {"type": "HUMAN_APPROVAL_SET_CONSUMED",
+                             "request_digest": request_digest,
+                             "approver_ids": sorted(approver_ids)}, now)
+            db.commit()
+
+    def verify_audit_chain(self) -> bool:
+        with sqlite3.connect(self.database_path, timeout=30) as db:
+            rows = db.execute(
+                "SELECT event_json,previous_hash,event_hash FROM human_approval_audit ORDER BY sequence"
+            ).fetchall()
+        previous = "0" * 64
+        for event_json, previous_hash, event_hash in rows:
+            expected = hashlib.sha256(
+                previous.encode("ascii") + b"\\n" + event_json.encode("utf-8")
+            ).hexdigest()
+            if previous_hash != previous or not hmac.compare_digest(expected, event_hash):
+                return False
+            previous = event_hash
+        return True
+
+
+class ProductionIdentityService:
+    """Application layer joining OIDC, governed enrollment, KMS and approval storage."""
+    def __init__(self, human_oidc: OIDCVerifier, admin_oidc: OIDCVerifier,
+                 registry: DurableIdentityRegistry, signer: SigningKeyProvider,
+                 approval_store: DurableHumanApprovalStore, *,
+                 admin_group: str = "ztaef-identity-admins"):
+        self.registry = registry
+        self.signer = signer
+        self.approval_store = approval_store
+        self.human_approval = HumanApprovalService(human_oidc, registry, signer)
+        self.identity_admin = IdentityAdminService(
+            admin_oidc, registry, signer, admin_group=admin_group
+        )
+
+    def approve(self, authorization: str, request: Mapping[str, Any], *,
+                decision: str = "APPROVE", now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        envelope = self.human_approval.approve(
+            authorization, request, decision=decision, now=now
+        )
+        self.approval_store.add(envelope, now=now)
+        return envelope
+
+    def verify_approval(self, envelope: Mapping[str, Any], request_digest: str,
+                        *, now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        if not isinstance(envelope, Mapping):
+            raise IdentityBoundaryError("APPROVAL_ENVELOPE_INVALID")
+        payload = {key: value for key, value in envelope.items() if key != "signature"}
+        approver_id, issuer, subject = (
+            payload.get("approver_id"), payload.get("identity_issuer"),
+            payload.get("identity_subject"),
+        )
+        if (not isinstance(approver_id, str) or not isinstance(issuer, str)
+                or not isinstance(subject, str)):
+            raise IdentityBoundaryError("APPROVAL_IDENTITY_BINDING_INVALID")
+        identity = self.registry.get_active(issuer, subject, now=now)
+        if identity["approver_id"] != approver_id or identity["key_id"] != payload.get("key_id"):
+            raise IdentityBoundaryError("APPROVAL_IDENTITY_OR_KEY_VERSION_MISMATCH")
+        if payload.get("request_digest") != request_digest:
+            raise IdentityBoundaryError("APPROVAL_REQUEST_DIGEST_MISMATCH")
+        if payload.get("decision") != "APPROVE":
+            raise IdentityBoundaryError("APPROVAL_NOT_GRANTED")
+        approved_at, expires_at = payload.get("approved_at"), payload.get("expires_at")
+        if (type(approved_at) is not int or type(expires_at) is not int
+                or not approved_at <= now < expires_at):
+            raise IdentityBoundaryError("APPROVAL_EXPIRED_OR_NOT_YET_VALID")
+        try:
+            public_key = base64.b64decode(identity["public_key_b64"], validate=True)
+        except Exception as exc:
+            raise IdentityBoundaryError("ENROLLED_PUBLIC_KEY_INVALID") from exc
+        if not verify_human_approval(envelope, public_key):
+            raise IdentityBoundaryError("INVALID_HUMAN_APPROVAL_SIGNATURE")
+        return {"approver_id": approver_id, "role": identity["role"],
+                "key_id": identity["key_id"], "request_digest": request_digest}
+
+    def enroll(self, **kwargs):
+        return self.identity_admin.enroll(**kwargs)
+
+    def revoke(self, **kwargs):
+        return self.identity_admin.revoke(**kwargs)
+
+    def rotate_key(self, **kwargs):
+        return self.identity_admin.rotate_key(**kwargs)
+
+
+def issue_kms_resource_artifact(request: Mapping[str, Any], approver_ids: tuple[str, ...],
+                                signer: SigningKeyProvider, kms_key_id: str, *,
+                                now: int, ttl: int = 120) -> dict[str, Any]:
+    """Issue the existing resource capability format using a KMS-held Ed25519 key."""
+    required = ("operation_id", "audience", "policy_version")
+    if any(not isinstance(request.get(key), str) or not request[key] for key in required):
+        raise IdentityBoundaryError("INCOMPLETE_REQUEST_BINDING")
+    payload = {
+        "issuer": "ztaef-demo-approval-authority",
+        "audience": request["audience"],
+        "operation_id": request["operation_id"],
+        "request_digest": hashlib.sha256(canonical(dict(request))).hexdigest(),
+        "policy_version": request["policy_version"],
+        "approver_ids": list(approver_ids),
+        "issued_at": now,
+        "expires_at": min(int(request.get("expires_at", now + ttl)), now + ttl),
+    }
+    signature = signer.sign(kms_key_id, canonical(payload))
+    return {"payload": payload,
+            "signature": base64.b64encode(signature).decode("ascii")}

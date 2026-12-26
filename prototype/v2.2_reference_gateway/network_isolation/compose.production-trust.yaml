@@ -1,0 +1,90 @@
+services:
+  identity_service:
+    profiles: ["production-trust"]
+    image: ztaef-crypto:local
+    build: .
+    command: ["python", "/app/production_identity_api.py"]
+    environment:
+      HUMAN_OIDC_ISSUER: "${HUMAN_OIDC_ISSUER:?Set HUMAN_OIDC_ISSUER}"
+      HUMAN_OIDC_AUDIENCE: "${HUMAN_OIDC_AUDIENCE:?Set HUMAN_OIDC_AUDIENCE}"
+      HUMAN_OIDC_JWKS_URL: "${HUMAN_OIDC_JWKS_URL:?Set HUMAN_OIDC_JWKS_URL}"
+      HUMAN_OIDC_ALLOWED_ACR: "${HUMAN_OIDC_ALLOWED_ACR:?Set HUMAN_OIDC_ALLOWED_ACR}"
+      HUMAN_OIDC_REQUIRED_AMR: "${HUMAN_OIDC_REQUIRED_AMR:-webauthn}"
+      HUMAN_OIDC_TOKEN_USE: "${HUMAN_OIDC_TOKEN_USE:-id}"
+      HUMAN_OIDC_MAX_AUTH_AGE_SECONDS: "${HUMAN_OIDC_MAX_AUTH_AGE_SECONDS:-300}"
+      ADMIN_OIDC_ISSUER: "${ADMIN_OIDC_ISSUER:?Set ADMIN_OIDC_ISSUER}"
+      ADMIN_OIDC_AUDIENCE: "${ADMIN_OIDC_AUDIENCE:?Set ADMIN_OIDC_AUDIENCE}"
+      ADMIN_OIDC_JWKS_URL: "${ADMIN_OIDC_JWKS_URL:?Set ADMIN_OIDC_JWKS_URL}"
+      ADMIN_OIDC_ALLOWED_ACR: "${ADMIN_OIDC_ALLOWED_ACR:?Set ADMIN_OIDC_ALLOWED_ACR}"
+      ADMIN_OIDC_REQUIRED_AMR: "${ADMIN_OIDC_REQUIRED_AMR:-webauthn}"
+      ADMIN_OIDC_TOKEN_USE: "${ADMIN_OIDC_TOKEN_USE:-id}"
+      IDENTITY_ADMIN_GROUP: "${IDENTITY_ADMIN_GROUP:-ztaef-identity-admins}"
+      IDENTITY_INTERNAL_TOKEN: "${IDENTITY_INTERNAL_TOKEN:?Set a 32+ character random internal token}"
+      IDENTITY_DB_PATH: /data/identity.sqlite3
+      APPROVAL_DB_PATH: /data/approvals.sqlite3
+      AWS_REGION: "${AWS_REGION:?Set AWS_REGION}"
+      IDENTITY_TLS_CERT_FILE: /run/ztaef/tls/identity-server.crt
+      IDENTITY_TLS_KEY_FILE: /run/ztaef/tls/identity-server.key
+      IDENTITY_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
+    volumes:
+      - identity_data:/data
+      - ./production_identity_api.py:/app/production_identity_api.py:ro
+      - ./production_identity.py:/app/production_identity.py:ro
+      - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
+    networks: [identity_net, default]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8094),2); s.close()"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  production_approval_authority:
+    profiles: ["production-trust"]
+    image: ztaef-crypto:local
+    build: .
+    command: ["python", "/app/production_approval_authority_service.py"]
+    environment:
+      IDENTITY_SERVICE_URL: https://identity_service:8094
+      IDENTITY_INTERNAL_TOKEN: "${IDENTITY_INTERNAL_TOKEN:?Set a 32+ character random internal token}"
+      IDENTITY_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
+      IDENTITY_TLS_CLIENT_CERT_FILE: /run/ztaef/tls/authority-client.crt
+      IDENTITY_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/authority-client.key
+      ISSUER_KMS_KEY_ID: "${ISSUER_KMS_KEY_ID:?Set ISSUER_KMS_KEY_ID}"
+      RESOURCE_ISSUER_PUBLIC_KEY: "${RESOURCE_ISSUER_PUBLIC_KEY:?Set base64 raw Ed25519 KMS public key}"
+      APPROVAL_POLICY_VERSION: "${APPROVAL_POLICY_VERSION:-policy-dynamic-1}"
+      RESOURCE_AUDIENCE: "${RESOURCE_AUDIENCE:-demo-resource}"
+      AWS_REGION: "${AWS_REGION:?Set AWS_REGION}"
+    volumes:
+      - ./production_approval_authority_service.py:/app/production_approval_authority_service.py:ro
+      - ./production_identity.py:/app/production_identity.py:ro
+      - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
+    networks: [gateway_auth_net, identity_net, default]
+    depends_on:
+      identity_service: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8095),2); s.close()"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  gateway:
+    environment:
+      AUTHORITY_URL: http://production_approval_authority:8095/authorize
+    depends_on:
+      production_approval_authority: {condition: service_healthy}
+
+  resource:
+    environment:
+      ISSUER_PUBLIC_KEY: "${RESOURCE_ISSUER_PUBLIC_KEY:?Set base64 raw Ed25519 KMS public key}"
+
+networks:
+  identity_net:
+    internal: true
+  default: {}
+
+volumes:
+  identity_data:

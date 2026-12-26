@@ -168,3 +168,10 @@ Agent, PEP, and resource event sequence values now come from a durable SQLite co
 New tests cover valid source authentication, cross-source key substitution, invalid signatures, stale/future requests, durable request replay rejection, per-source rate limiting, counter restart persistence, source isolation, and concurrent unique sequence allocation.
 
 **Important operational boundary:** the SQLite counter is durable only while its source volume/database remains intact and writable. It is not hardware-protected against rollback by a privileged host or storage administrator. Production multi-host deployments must use a strongly consistent transactional counter/nonce service or TPM/HSM-backed monotonic state, and source keys must be protected and rotated. Challenge rate limiting is per source and durable on the monitor's local database; production edge protection should additionally enforce network-level quotas and availability controls.
+
+
+## OIDC/KMS production-trust profile
+
+An optional `compose.production-trust.yaml` now wires the active gateway approval call to a separate OIDC + AWS KMS authority. The identity API requires phishing-resistant OIDC claims, administrator-governed enrollment/revocation/key rotation, durable request-bound approval records, one-use consumption, and mTLS between the identity service and authority. The authority signs the existing resource capability format with a KMS-held Ed25519 key; the resource verifies it with the matching out-of-band public key. No fixture approval keys are used on this profile.
+
+See [PRODUCTION_TRUST_DEPLOYMENT.md](PRODUCTION_TRUST_DEPLOYMENT.md) for required IdP claims, KMS key/IAM configuration, mTLS certificate requirements, launch procedure, API contracts, and explicit limitations. This profile is not enabled by default. It requires real external OIDC/KMS/TLS configuration and currently retains single-node SQLite persistence; it must not be deployed as a multi-replica service until the distributed-store migration is complete.
