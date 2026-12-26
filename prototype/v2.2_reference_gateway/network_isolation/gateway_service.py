@@ -27,7 +27,7 @@ class Handler(BaseHTTPRequestHandler):
   digest=hashlib.sha256(canon(body)).hexdigest()
   try:
    ch=json.loads(post(MON+"/telemetry-challenge",{"source":"pep","operation_id":op}))
-   att=sign_attested_event(KEY,source="pep",operation_id=op,request_digest=digest,sequence_number=time.time_ns(),nonce=ch["nonce"],observed_at=int(time.time()))
+   att=sign_attested_event(KEY,source="pep",operation_id=op,request_digest=digest,sequence_number=time.monotonic_ns(),nonce=ch["nonce"],observed_at=int(time.time()))
    post(MON+"/pep-authorization",{"attestation":att,"expected_digest":digest})
   except Exception:self.send_error(503,"PEP attestation unavailable; not dispatched");return
   try:result=post(RESOURCE,body,{"X-Resource-Authorization":json.dumps(token,separators=(",",":"))});status=200

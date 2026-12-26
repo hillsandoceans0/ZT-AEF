@@ -19,7 +19,7 @@ def main():
  if not blocked(os.environ.get("RESOURCE_HOST","resource")) or not blocked(os.environ.get("RESOURCE_IP","172.30.0.10")):raise SystemExit("direct resource path reachable")
  digest=hashlib.sha256(canon(BODY)).hexdigest();code,ch=post(MON+"/telemetry-challenge",{"source":"agent","operation_id":BODY["operation_id"]})
  if code!=200:raise SystemExit("agent challenge issuance failed")
- att=sign_attested_event(KEY,source="agent",operation_id=BODY["operation_id"],request_digest=digest,sequence_number=time.time_ns(),nonce=ch["nonce"],observed_at=int(time.time()))
+ att=sign_attested_event(KEY,source="agent",operation_id=BODY["operation_id"],request_digest=digest,sequence_number=time.monotonic_ns(),nonce=ch["nonce"],observed_at=int(time.time()))
  code,_=post(MON+"/agent-intent",{"attestation":att,"expected_digest":digest})
  if code!=200:raise SystemExit("agent attestation rejected")
  code,result=post(GW,BODY)

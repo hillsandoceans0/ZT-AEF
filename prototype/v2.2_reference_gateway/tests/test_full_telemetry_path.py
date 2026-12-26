@@ -30,4 +30,19 @@ class FullPathTests(unittest.TestCase):
   s=self.send("resource",1,self.digest,self.digest)
   self.assertEqual(s["state"],"DISCREPANCY");self.assertEqual(s["reason"],"EXPECTED_DIGEST_DISAGREEMENT");self.assertTrue(s["quarantined"])
   self.assertEqual(set(s["received_sources"]),{"agent","pep","resource"})
+ def test_compromised_resource_signer_can_forge_an_unperformed_effect(self):
+  # No resource write is executed in this test. A stolen resource private key
+  # can nevertheless sign a fresh, correctly bound "effect" receipt.
+  self.send("agent",1);self.send("pep",1)
+  ch=self.v.issue_challenge("resource","complete-op",now=NOW)
+  forged=sign_attested_event(self.keys["resource"],source="resource",operation_id="complete-op",
+   request_digest=self.digest,sequence_number=1,nonce=ch["nonce"],observed_at=NOW)
+  accepted=self.v.verify_and_consume(forged,now=NOW)
+  e=issue_evidence(self.internal["resource"],source="resource",event_type="EFFECT",
+   operation_id="complete-op",request_digest=accepted["request_digest"],outcome="SUCCEEDED",observed_at=NOW)
+  state=self.store.ingest(e,self.digest,now=NOW)
+  self.assertEqual(state["state"],"CONSISTENT")
+  self.assertFalse(state["quarantined"])
+  # This is intentionally a limitation: signatures cannot prove the sink
+  # performed the physical effect if both its process and key are compromised.
 if __name__=="__main__":unittest.main()
