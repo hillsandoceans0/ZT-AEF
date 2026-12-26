@@ -14,7 +14,6 @@ services:
     depends_on:
       gateway: {condition: service_healthy}
       monitor: {condition: service_healthy}
-      approval_probe: {condition: service_completed_successfully}
     read_only: true
     security_opt: [no-new-privileges:true]
 
