@@ -15,6 +15,7 @@ services:
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
 
   identity_service:
@@ -52,6 +53,7 @@ services:
       - ./production_identity.py:/app/production_identity.py:ro
       - ./distributed_state.py:/app/distributed_state.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
     networks: [identity_net, default]
     read_only: true
@@ -84,6 +86,7 @@ services:
     volumes:
       - ./production_approval_authority_service.py:/app/production_approval_authority_service.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
     networks: [gateway_auth_net, identity_net, default]
     depends_on:
@@ -138,6 +141,7 @@ services:
       - ./distributed_state.py:/app/distributed_state.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
     depends_on:
       production_approval_authority: {condition: service_healthy}
@@ -160,6 +164,7 @@ services:
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
 
 

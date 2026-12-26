@@ -45,16 +45,30 @@ class Handler(BaseHTTPRequestHandler):
    n=int(self.headers.get("Content-Length","0"))
    if n<1 or n>65536:self.respond(413,{"error":"invalid body size"});return
    d=json.loads(self.rfile.read(n))
-   if self.path=="/telemetry-challenge":self.respond(200,VERIFY.issue_authenticated_challenge(d));return
-   if self.path=="/agent-intent":e=normalize(d["attestation"],"agent","INTENT","PROPOSED");expected=d["expected_digest"]
-   elif self.path=="/pep-authorization":e=normalize(d["attestation"],"pep","AUTHORIZATION","ALLOW");expected=d["expected_digest"]
-   elif self.path=="/resource-receipt":e=normalize(d["receipt"],"resource","EFFECT","SUCCEEDED");expected=e.request_digest
+   if self.path=="/telemetry-challenge":
+    source=d.get("payload",{}).get("source")
+    expected={"agent":"agent","pep":"gateway","resource":"resource"}.get(source)
+    if expected is None:raise ValueError("unknown telemetry source")
+    require_peer_identity(self,expected,required=os.environ.get("MONITOR_TLS_REQUIRED","false").lower()=="true")
+    self.respond(200,VERIFY.issue_authenticated_challenge(d));return
+   if self.path=="/agent-intent":
+    require_peer_identity(self,"agent",required=os.environ.get("MONITOR_TLS_REQUIRED","false").lower()=="true")
+    e=normalize(d["attestation"],"agent","INTENT","PROPOSED");expected=d["expected_digest"]
+   elif self.path=="/pep-authorization":
+    require_peer_identity(self,"gateway",required=os.environ.get("MONITOR_TLS_REQUIRED","false").lower()=="true")
+    e=normalize(d["attestation"],"pep","AUTHORIZATION","ALLOW");expected=d["expected_digest"]
+   elif self.path=="/resource-receipt":
+    require_peer_identity(self,"resource",required=os.environ.get("MONITOR_TLS_REQUIRED","false").lower()=="true")
+    e=normalize(d["receipt"],"resource","EFFECT","SUCCEEDED");expected=e.request_digest
    else:self.send_error(404);return
    if not isinstance(expected,str) or not expected:raise ValueError("expected digest required")
    STORE.ingest(e,expected);STORE.sweep_timeouts();s=STORE.status(e.operation_id);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(e.operation_id);self.respond(200,s)
+  except PermissionError as e:self.respond(403,{"error":str(e)})
   except (ValueError,KeyError,TypeError,json.JSONDecodeError) as e:self.respond(400,{"error":str(e)})
  def do_GET(self):
   if not self.path.startswith("/status/"):self.send_error(404);return
+  try:require_peer_identity_one_of(self,{"agent","gateway","resource"},required=os.environ.get("MONITOR_TLS_REQUIRED","false").lower()=="true")
+  except PermissionError as e:self.respond(403,{"error":str(e)});return
   op=unquote(self.path[len("/status/"):])
   if not op or "/" in op:self.respond(400,{"error":"invalid operation id"});return
   STORE.sweep_timeouts();s=STORE.status(op);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(op);self.respond(200,s)

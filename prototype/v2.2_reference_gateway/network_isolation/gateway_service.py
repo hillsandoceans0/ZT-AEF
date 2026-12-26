@@ -5,6 +5,7 @@ from urllib.request import Request,urlopen
 from urllib.error import HTTPError
 from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,sequence_for_source
 from monitor_dispatch_gate import MonitorDispatchDenied,assert_dispatchable_monitor_state
+from mtls_identity import require_peer_identity
 RESOURCE=os.environ.get("RESOURCE_URL","http://resource:8081/write");AUTH=os.environ.get("AUTHORITY_URL","http://approval_authority:8091/authorize");MON=os.environ.get("MONITOR_URL","http://monitor:8090")
 KEY=load_private_key(os.environ["PEP_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=sequence_for_source("pep",os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/pep.sqlite3"));USED=set();LOCK=threading.Lock()
 AUTH_TLS=None
@@ -27,6 +28,8 @@ def post(url,obj,headers=None):
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   if self.path!="/execute":self.send_error(404);return
+  try:require_peer_identity(self,"agent",required=os.environ.get("GATEWAY_TLS_REQUIRED","false").lower()=="true")
+  except PermissionError as e:self.send_error(403,str(e));return
   try:
    n=int(self.headers.get("Content-Length","0"));body=json.loads(self.rfile.read(n) or b"{}")
    if not isinstance(body,dict) or any(k not in body for k in ("operation_id","audience","policy_version","impact_tier","parameters")):raise ValueError("incomplete operation")

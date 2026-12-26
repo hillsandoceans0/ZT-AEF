@@ -6,6 +6,7 @@ from dynamic_approval import decode_key,verify_dynamic_resource_artifact
 from quarantine_signing import decode_key as decode_qkey
 from resource_quarantine import ResourceQuarantine
 from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,sequence_for_source
+from mtls_identity import require_peer_identity
 ISSUER=decode_key(os.environ["ISSUER_PUBLIC_KEY"]);KEY=load_private_key(os.environ["RESOURCE_TELEMETRY_PRIVATE_KEY"]);QKEY=decode_qkey(os.environ["RESOURCE_QUARANTINE_PUBLIC_KEY"]);MON=os.environ.get("MONITOR_URL","http://monitor:8090")
 if os.environ.get("RESOURCE_STORAGE_BACKEND", "sqlite").lower() == "postgres":
  from distributed_state import PostgresResourceQuarantine
@@ -24,6 +25,8 @@ def post(url,obj):
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   if self.path=="/quarantine":
+   try:require_peer_identity(self,"monitor",required=os.environ.get("RESOURCE_TLS_REQUIRED","false").lower()=="true")
+   except PermissionError as e:self.respond(403,{"error":str(e)});return
    try:
     n=int(self.headers.get("Content-Length","0"))
     if n<1 or n>16384:self.respond(413,{"error":"invalid command size"});return
@@ -32,6 +35,8 @@ class Handler(BaseHTTPRequestHandler):
    except (ValueError,TypeError,PermissionError) as e:self.respond(403,{"error":str(e)})
    return
   if self.path!="/write":self.send_error(404);return
+  try:require_peer_identity(self,"gateway",required=os.environ.get("RESOURCE_TLS_REQUIRED","false").lower()=="true")
+  except PermissionError as e:self.respond(403,{"error":str(e)});return
   with LOCK:
    q=Q.status()
    if q["active"]:self.respond(423,{"error":"resource quarantined","reason":q["reason"],"operation_id":q["operation_id"]});return

@@ -178,3 +178,6 @@ See [PRODUCTION_TRUST_DEPLOYMENT.md](PRODUCTION_TRUST_DEPLOYMENT.md) for require
 
 
 The optional production profile includes a PostgreSQL backend and a real-PostgreSQL CI job. See `distributed_state.py` and `tests/test_distributed_state.py` for cross-process identity, approval, resource-quarantine, replay, and sequence-counter transaction coverage. The optional `compose.production-trust.local.yaml` overlay supplies a single-node PostgreSQL test instance; the core production-trust profile expects external managed PostgreSQL DSNs. Both gateway-to-authority and authority-to-identity-service calls use mutual TLS in this profile.
+
+
+The production-trust profile also binds each mTLS route to a single SPIFFE URI SAN (for example, `spiffe://ztaef/agent`, `.../gateway`, `.../monitor`, `.../resource`, and `.../authority`). CA trust alone is insufficient: the gateway accepts agent identity only, the resource separates gateway writes from monitor quarantine, the monitor checks the source identity on each evidence route, and the identity API separates human approval, administrator, and authority clients.

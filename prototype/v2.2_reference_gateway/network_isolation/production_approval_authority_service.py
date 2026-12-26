@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from production_identity import AwsKmsEd25519Provider, canonical
+from mtls_identity import require_peer_identity
 
 IDENTITY_URL = os.environ.get("IDENTITY_SERVICE_URL", "http://identity_service:8094")
 INTERNAL_TOKEN = os.environ["IDENTITY_INTERNAL_TOKEN"]
@@ -96,6 +97,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/authorize":
             self.send_error(404)
+            return
+        try:
+            require_peer_identity(self, "gateway")
+        except PermissionError as exc:
+            self.send_json(403, {"error": str(exc)})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))

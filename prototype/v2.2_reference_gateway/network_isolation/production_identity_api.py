@@ -15,6 +15,7 @@ from production_identity import (
     AwsKmsEd25519Provider, DurableIdentityRegistry, DurableHumanApprovalStore,
     OIDCConfig, OIDCVerifier, ProductionIdentityService,
 )
+from mtls_identity import require_peer_identity
 
 def csv_env(name, default):
     return frozenset(item.strip() for item in os.environ.get(name, default).split(",") if item.strip())
@@ -77,6 +78,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"status": "ok"})
             return
         if self.path.startswith("/approvals/"):
+            try:
+                require_peer_identity(self, "authority")
+            except PermissionError as exc:
+                self.send_json(403, {"error": str(exc)})
+                return
             if not internal_authorized(self):
                 self.send_json(401, {"error": "INTERNAL_AUTH_REQUIRED"})
                 return
@@ -93,6 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.read_json()
             if self.path == "/approve":
+                require_peer_identity(self, "approval-portal")
                 envelope = SERVICE.approve(
                     self.headers.get("Authorization", ""), body.get("request"),
                     decision=body.get("decision", "APPROVE"),
@@ -100,6 +107,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(201, {"approval": envelope})
                 return
             if self.path == "/enroll":
+                require_peer_identity(self, "identity-admin-portal")
                 auths = [self.headers.get("Authorization", "")]
                 second = self.headers.get("X-Second-Admin-Authorization")
                 if second:
@@ -114,6 +122,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(201, result)
                 return
             if self.path == "/rotate-key":
+                require_peer_identity(self, "identity-admin-portal")
                 auths = [self.headers.get("Authorization", "")]
                 second = self.headers.get("X-Second-Admin-Authorization")
                 if second:
@@ -127,6 +136,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, result)
                 return
             if self.path == "/revoke":
+                require_peer_identity(self, "identity-admin-portal")
                 result = SERVICE.revoke(
                     authorization=self.headers.get("Authorization", ""),
                     issuer=body.get("issuer"), subject=body.get("subject"),
@@ -135,6 +145,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, result)
                 return
             if self.path == "/verify-approval":
+                require_peer_identity(self, "authority")
                 if not internal_authorized(self):
                     self.send_json(401, {"error": "INTERNAL_AUTH_REQUIRED"})
                     return
@@ -144,6 +155,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, result)
                 return
             if self.path == "/consume-approvals":
+                require_peer_identity(self, "authority")
                 if not internal_authorized(self):
                     self.send_json(401, {"error": "INTERNAL_AUTH_REQUIRED"})
                     return
