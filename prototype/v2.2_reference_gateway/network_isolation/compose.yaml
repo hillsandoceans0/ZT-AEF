@@ -186,6 +186,7 @@ services:
     environment:
       MONITOR_URL: http://monitor:8090
       RESOURCE_URL: http://resource:8081/write
+      MONITOR_MISSING_TIMEOUT_SECONDS: ${MONITOR_MISSING_TIMEOUT_SECONDS:-10}
     volumes:
       - ./quarantine_probe.py:/app/quarantine_probe.py:ro
     networks: [resource_net]
