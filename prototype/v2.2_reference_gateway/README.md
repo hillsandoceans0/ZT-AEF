@@ -54,3 +54,10 @@ The discrepancy monitor now includes a receipt adapter that verifies the resourc
 ## Production identity milestone
 
 OIDC, phishing-resistant step-up checks, durable enrollment/revocation, one-use token IDs, and an AWS KMS Ed25519 signing adapter are now implemented as tested primitives. Their current integration status, required provider configuration, tests, and remaining production work are documented in [PRODUCTION_IDENTITY.md](PRODUCTION_IDENTITY.md). The active Docker approval flow remains fixture-only; do not describe it as real human authentication.
+
+### Telemetry-channel compromise boundary and adversarial tests
+
+The durable correlation tests now exercise (1) correctly signed evidence whose request digest conflicts with the operation's independently established digest, (2) correctly signed but stale evidence, and (3) a deliberately negative case in which an attacker holding the agent HMAC key can forge a structurally valid, fresh event that the monitor cannot distinguish from a genuine agent event. The first two cases quarantine; the third remains indistinguishable and is expected to remain undetected by this prototype.
+
+This is an explicit trust-boundary result, not a test failure: a signature proves possession of the signing key, not the truth of the event. HMAC key compromise defeats source authenticity for that source. Stronger assurance requires separately administered keys plus an independent trust mechanism (for example, hardware-backed attestation and protected monotonic counters/nonces), and resource-side evidence that the agent cannot fabricate. Even those mechanisms need a defined threat model and independent verification. The current event schema does not yet provide per-source sequence numbers, nonces, or hardware attestation, and the prototype must not claim detection of a fully compromised telemetry signer.
+

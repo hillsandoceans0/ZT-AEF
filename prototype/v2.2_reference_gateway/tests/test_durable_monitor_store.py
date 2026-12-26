@@ -83,6 +83,42 @@ class DurableMonitorStoreTests(unittest.TestCase):
         self.assertEqual(status["state"], "DISCREPANCY")
         self.assertTrue(status["quarantined"])
 
+    def test_validly_signed_cross_source_digest_conflict_quarantines(self):
+        self.store.ingest(evidence("agent"), REQUEST_DIGEST, now=NOW)
+        forged_but_valid = issue_evidence(
+            KEYS["pep"], source="pep", event_type="AUTHORIZATION",
+            operation_id="op-durable", request_digest="f" * 64,
+            outcome="ALLOW", observed_at=NOW,
+        )
+        status = self.store.ingest(forged_but_valid, REQUEST_DIGEST, now=NOW)
+        self.assertEqual(status["state"], "DISCREPANCY")
+        self.assertEqual(status["reason"], "REQUEST_DIGEST_DISAGREEMENT")
+        self.assertTrue(status["quarantined"])
+
+    def test_stale_but_correctly_signed_event_quarantines(self):
+        stale = evidence("agent", observed_at=NOW - 60)
+        status = self.store.ingest(stale, REQUEST_DIGEST, now=NOW)
+        self.assertEqual(status["state"], "DISCREPANCY")
+        self.assertEqual(status["reason"], "STALE_OR_FUTURE_EVIDENCE")
+        self.assertTrue(status["quarantined"])
+
+    def test_compromised_source_key_can_forge_indistinguishable_evidence(self):
+        # Negative security-boundary test: once the agent signing key is stolen,
+        # a fabricated event with valid fields and matching digest is authentic
+        # to this HMAC-only verifier. Independent attestation is required to
+        # distinguish it from a genuine agent event.
+        compromised_key = KEYS["agent"]
+        forged_agent = issue_evidence(
+            compromised_key, source="agent", event_type="INTENT",
+            operation_id="op-durable", request_digest=REQUEST_DIGEST,
+            outcome="PROPOSED", observed_at=NOW,
+        )
+        self.store.ingest(forged_agent, REQUEST_DIGEST, now=NOW)
+        self.store.ingest(evidence("pep"), REQUEST_DIGEST, now=NOW)
+        status = self.store.ingest(evidence("resource"), REQUEST_DIGEST, now=NOW)
+        self.assertEqual(status["state"], "CONSISTENT")
+        self.assertFalse(status["quarantined"])
+
 
 if __name__ == "__main__":
     unittest.main()
