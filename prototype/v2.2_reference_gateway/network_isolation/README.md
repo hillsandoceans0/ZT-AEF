@@ -106,3 +106,18 @@ The one-way containment channel now uses Ed25519 rather than a shared HMAC secre
 - Tests reject modified payloads, invalid signatures, and commands signed by a different key; valid commands remain durable across resource restarts.
 
 The Docker Compose fixture is deterministic and publicly known, so it demonstrates asymmetric key separation only. It is not secure key custody. Production must place the private key in a managed signing service or HSM, distribute and rotate the public verification key through an authenticated configuration channel, define key identifiers and overlap/retirement rules, and test revocation and key-compromise recovery. The monitor and resource still share a Docker host and this does not establish protection against host or privileged-container compromise. Evidence intake and resource receipts still use HMAC lab keys; this change applies specifically to monitor-to-resource quarantine commands.
+
+
+## Autonomous detection of suppressed telemetry
+
+The monitor now runs a periodic timeout sweeper in a background thread. Missing agent, PEP, or resource evidence is detected after the configured operation deadline even if no further client sends a request and nobody polls the status endpoint. A newly detected timeout finding triggers the same signed Ed25519 resource-quarantine command used for immediate discrepancies.
+
+Configuration:
+- `MONITOR_MISSING_TIMEOUT_SECONDS` controls the evidence deadline (default 10 seconds).
+- `MONITOR_SWEEP_INTERVAL_SECONDS` controls the periodic sweep interval (default 1 second).
+
+The unit tests include a no-follow-up-request experiment: one source event is ingested, the other sources are suppressed, and the background sweeper must detect the missing evidence and invoke the containment callback within the measured bound. This establishes a bounded prototype detection interval of approximately the configured timeout plus one sweep interval and execution/dispatch delay. It is not a hard real-time guarantee; scheduler delays, database contention, monitor downtime, or a failed resource-control network call can extend containment. The prototype does not yet persist containment-delivery acknowledgements/retries independently of the request path.
+
+## Concurrent resource-instance replay test
+
+A new concurrency test opens 12 independent `ResourceQuarantine` instances against the same SQLite database and races the same operation ID. The expected single-winner property is one committed effect and 11 replay rejections. This validates atomic arbitration for multiple processes/instances sharing one SQLite file on one host; it is not distributed consensus and does not cover independent hosts or replicated databases.
