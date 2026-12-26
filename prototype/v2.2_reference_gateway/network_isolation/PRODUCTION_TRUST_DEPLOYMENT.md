@@ -90,3 +90,16 @@ docker compose -f compose.yaml -f compose.production-trust.yaml \
 ```
 
 Do not use `sslmode=disable` against a production database. For production, use separate database roles and TLS certificate verification. The local container is a single PostgreSQL instance and does not demonstrate HA or failover.
+
+
+## Hardware/runtime attestation boundary
+
+`runtime_attestation.py` now defines a provider-neutral quote-verification contract, a measured-runtime allowlist/PCR policy, one-use operation-bound challenges, and explicit fail-closed behavior. `PostgresRuntimeAttestationStore` persists challenge consumption and per-source monotonic sequence state. Tests use a deliberately fake quote provider to verify payload binding, replay protection, freshness, measurement allowlists, PCR policy, and the unconfigured-provider denial path.
+
+**This is not yet hardware attestation in the live execution path.** No TPM 2.0, AWS Nitro Enclaves, Intel TDX/SGX, or other hardware quote provider is configured in this repository or CI. The default provider rejects every quote. The fake provider tests the contract only; it is not evidence of a hardware root of trust. Before claiming hardware-backed runtime assurance, select the actual deployment platform, implement its quote-chain/event-log verifier, provision attestation keys and PCR/measurement policy, wire the result into the monitor's pre-dispatch gate and resource-side acceptance policy, and run acceptance tests on that hardware.
+
+## Route-level complete-mediation boundary
+
+The production profile requires mTLS on agent-to-gateway, gateway-to-authority, authority-to-identity, agent/PEP/resource-to-monitor, gateway-to-resource, and monitor-to-resource links. TLS certificate-chain validation is followed by exact SPIFFE URI-SAN authorization. The gateway accepts the agent workload identity; the authority accepts the gateway identity; the resource permits gateway identity for writes and monitor identity for quarantine; and the monitor binds evidence endpoints to agent, gateway/PEP, and resource identities. The identity API separates approval-portal, identity-admin-portal, and authority callers.
+
+This is complete mediation for the documented HTTP service routes in the prototype. It does not prove mediation of host processes, privileged containers, alternate physical interfaces, storage devices, hypervisor/firmware channels, or side effects outside the resource service. Those require deployment-specific host hardening, measured boot, platform controls, and adversarial testing.

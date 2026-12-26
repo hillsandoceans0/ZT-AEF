@@ -20,6 +20,7 @@ from psycopg.rows import dict_row
 from production_identity import IdentityBoundaryError, canonical
 from discrepancy_monitor import Evidence, Finding, mac
 from quarantine_signing import verify_quarantine_command
+from runtime_attestation import HardwareAttestationError
 
 
 def _connect(dsn):
@@ -822,3 +823,58 @@ class PostgresDurableMonitorStore:
                 result["reason"] = op["finding_reason"]
                 result["sources"] = json.loads(op["finding_sources"] or "[]")
         return result
+
+
+class PostgresRuntimeAttestationStore:
+    """One-use hardware quote challenges and accepted sequence state."""
+    def __init__(self, dsn, challenge_ttl_seconds=60):
+        self.dsn, self.ttl = dsn, int(challenge_ttl_seconds)
+        if self.ttl < 1:
+            raise ValueError("runtime attestation challenge TTL must be positive")
+        with _connect(dsn) as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS ztaef_runtime_challenges(
+                nonce TEXT PRIMARY KEY, source TEXT NOT NULL, operation_id TEXT NOT NULL,
+                expires BIGINT NOT NULL, consumed BIGINT)""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS ztaef_runtime_sequences(
+                source TEXT PRIMARY KEY, last BIGINT NOT NULL)""")
+
+    def issue_challenge(self, source, operation_id, now):
+        if not isinstance(source, str) or not source or not isinstance(operation_id, str) or not operation_id:
+            raise HardwareAttestationError("RUNTIME_CHALLENGE_BINDING_INVALID")
+        nonce = __import__("secrets").token_hex(32)
+        with _connect(self.dsn) as conn:
+            conn.execute(
+                "INSERT INTO ztaef_runtime_challenges VALUES(%s,%s,%s,%s,NULL)",
+                (nonce, source, operation_id, int(now) + self.ttl),
+            )
+        return {"source": source, "operation_id": operation_id,
+                "nonce": nonce, "expires_at": int(now) + self.ttl}
+
+    def consume_challenge(self, source, operation_id, nonce, sequence_number, now):
+        if type(sequence_number) is not int or sequence_number < 1:
+            raise HardwareAttestationError("RUNTIME_SEQUENCE_INVALID")
+        with _connect(self.dsn) as conn:
+            challenge = conn.execute(
+                "SELECT * FROM ztaef_runtime_challenges WHERE nonce=%s FOR UPDATE",
+                (nonce,),
+            ).fetchone()
+            if (challenge is None or challenge["source"] != source
+                    or challenge["operation_id"] != operation_id):
+                raise HardwareAttestationError("RUNTIME_CHALLENGE_UNKNOWN_OR_MISMATCHED")
+            if challenge["consumed"] is not None:
+                raise HardwareAttestationError("RUNTIME_CHALLENGE_ALREADY_CONSUMED")
+            if int(now) > challenge["expires"]:
+                raise HardwareAttestationError("RUNTIME_CHALLENGE_EXPIRED")
+            updated = conn.execute(
+                """INSERT INTO ztaef_runtime_sequences(source,last) VALUES(%s,%s)
+                    ON CONFLICT(source) DO UPDATE SET last=EXCLUDED.last
+                    WHERE ztaef_runtime_sequences.last < EXCLUDED.last
+                    RETURNING last""",
+                (source, sequence_number),
+            ).fetchone()
+            if updated is None:
+                raise HardwareAttestationError("RUNTIME_SEQUENCE_REPLAY_OR_ROLLBACK")
+            conn.execute(
+                "UPDATE ztaef_runtime_challenges SET consumed=%s WHERE nonce=%s AND consumed IS NULL",
+                (int(now), nonce),
+            )

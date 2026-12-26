@@ -20,6 +20,14 @@ if GW.startswith("https://"):
 if MON.startswith("https://"):
  MONITOR_TLS=ssl.create_default_context(cafile=os.environ["MONITOR_TLS_CA_FILE"])
  MONITOR_TLS.load_cert_chain(os.environ["MONITOR_TLS_CLIENT_CERT_FILE"],os.environ["MONITOR_TLS_CLIENT_KEY_FILE"])
+MONITOR_TLS=None
+GATEWAY_TLS=None
+if GW.startswith("https://"):
+ GATEWAY_TLS=ssl.create_default_context(cafile=os.environ["GATEWAY_TLS_CA_FILE"])
+ GATEWAY_TLS.load_cert_chain(os.environ["GATEWAY_TLS_CLIENT_CERT_FILE"],os.environ["GATEWAY_TLS_CLIENT_KEY_FILE"])
+if MON.startswith("https://"):
+ MONITOR_TLS=ssl.create_default_context(cafile=os.environ["MONITOR_TLS_CA_FILE"])
+ MONITOR_TLS.load_cert_chain(os.environ["MONITOR_TLS_CLIENT_CERT_FILE"],os.environ["MONITOR_TLS_CLIENT_KEY_FILE"])
 BODY={"principal":"test-human-operator","agent":"agent-probe","action":"write",
  "resource":"records","audience":"demo-resource",
  "parameters":{"record":{"message":"dynamic approved write"}},

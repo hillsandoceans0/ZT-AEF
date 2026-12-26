@@ -14,8 +14,8 @@ services:
       MONITOR_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
+      - ./runtime_attestation.py:/app/runtime_attestation.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
-      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
 
   identity_service:
@@ -52,6 +52,7 @@ services:
       - ./production_identity_api.py:/app/production_identity_api.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
       - ./distributed_state.py:/app/distributed_state.py:ro
+      - ./runtime_attestation.py:/app/runtime_attestation.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
       - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
@@ -113,6 +114,7 @@ services:
       TELEMETRY_DATABASE_URL: "${RESOURCE_DATABASE_URL:?Set RESOURCE_DATABASE_URL}"
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
+      - ./runtime_attestation.py:/app/runtime_attestation.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
@@ -139,9 +141,9 @@ services:
       TELEMETRY_DATABASE_URL: "${RESOURCE_DATABASE_URL:?Set RESOURCE_DATABASE_URL}"
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
+      - ./runtime_attestation.py:/app/runtime_attestation.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
-      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
     depends_on:
       production_approval_authority: {condition: service_healthy}
@@ -163,8 +165,8 @@ services:
       RESOURCE_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
+      - ./runtime_attestation.py:/app/runtime_attestation.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
-      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
 
 

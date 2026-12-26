@@ -28,6 +28,7 @@ services:
       - ../monitor_sweeper.py:/app/monitor_sweeper.py:ro
       - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - monitor_data:/data
     networks: [agent_net,resource_net]
     read_only: true
@@ -126,6 +127,7 @@ services:
       - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
       - ./resource_quarantine.py:/app/resource_quarantine.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - resource_state:/data
       - ./dynamic_approval.py:/app/dynamic_approval.py:ro
     networks:
@@ -154,6 +156,7 @@ services:
       - ./gateway_service.py:/app/gateway_service.py:ro
       - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
       - ./monitor_dispatch_gate.py:/app/monitor_dispatch_gate.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
       - pep_sequence:/sequence
     networks: [agent_net,resource_net,gateway_auth_net]
     depends_on:

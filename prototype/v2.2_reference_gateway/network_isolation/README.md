@@ -181,3 +181,6 @@ The optional production profile includes a PostgreSQL backend and a real-Postgre
 
 
 The production-trust profile also binds each mTLS route to a single SPIFFE URI SAN (for example, `spiffe://ztaef/agent`, `.../gateway`, `.../monitor`, `.../resource`, and `.../authority`). CA trust alone is insufficient: the gateway accepts agent identity only, the resource separates gateway writes from monitor quarantine, the monitor checks the source identity on each evidence route, and the identity API separates human approval, administrator, and authority clients.
+
+
+Hardware/runtime assurance is an explicit boundary: the provider-neutral TPM/TEE quote-verification contract and PostgreSQL challenge store exist, but the default quote provider rejects all evidence. No hardware quote adapter is wired into the live execution gate; the test provider is only a contract fixture. Route-level complete mediation is enforced for the documented service endpoints using mTLS plus SPIFFE URI-SAN authorization, not for host/hypervisor/firmware side channels.

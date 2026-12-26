@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "network_isolation"))
 from distributed_state import (
     PostgresHumanApprovalStore, PostgresIdentityRegistry, PostgresResourceQuarantine,
     PostgresSequence, PostgresDurableMonitorStore, PostgresTelemetryAttestationVerifier,
+    PostgresRuntimeAttestationStore,
 )
 from production_identity import IdentityBoundaryError
 from quarantine_signing import sign_quarantine_command
@@ -46,6 +47,7 @@ class PostgresBackendsTests(unittest.TestCase):
             max_age_seconds=30, challenge_ttl_seconds=30,
             challenge_request_max_age_seconds=30, challenge_rate_limit=2,
         )
+        cls.runtime_store = PostgresRuntimeAttestationStore(DSN, challenge_ttl_seconds=30)
 
     def setUp(self):
         import psycopg
@@ -58,6 +60,7 @@ class PostgresBackendsTests(unittest.TestCase):
             db.execute("TRUNCATE ztaef_source_sequences CASCADE")
             db.execute("TRUNCATE ztaef_monitor_evidence,ztaef_monitor_quarantine,ztaef_monitor_containment_outbox,ztaef_monitor_operations CASCADE")
             db.execute("TRUNCATE ztaef_telemetry_challenges,ztaef_telemetry_sequences,ztaef_challenge_request_nonces,ztaef_challenge_rate CASCADE")
+            db.execute("TRUNCATE ztaef_runtime_challenges,ztaef_runtime_sequences CASCADE")
 
     def test_identity_enrollment_rotation_revocation_and_token_replay(self):
         public = b"i" * 32
@@ -214,6 +217,16 @@ class PostgresBackendsTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "rate limit"):
             self.telemetry.issue_authenticated_challenge(third, now=1102)
+
+
+    def test_postgres_hardware_attestation_challenge_is_one_use_and_monotonic(self):
+        challenge = self.runtime_store.issue_challenge("agent", "runtime-op", 500)
+        self.runtime_store.consume_challenge("agent", "runtime-op", challenge["nonce"], 1, 501)
+        with self.assertRaisesRegex(Exception, "ALREADY_CONSUMED"):
+            self.runtime_store.consume_challenge("agent", "runtime-op", challenge["nonce"], 2, 502)
+        next_challenge = self.runtime_store.issue_challenge("agent", "runtime-op-2", 502)
+        with self.assertRaisesRegex(Exception, "SEQUENCE_REPLAY_OR_ROLLBACK"):
+            self.runtime_store.consume_challenge("agent", "runtime-op-2", next_challenge["nonce"], 1, 503)
 
     def test_concurrent_resource_instances_commit_exactly_once(self):
         instances = [PostgresResourceQuarantine(self.dsn, self.resource_public) for _ in range(12)]
