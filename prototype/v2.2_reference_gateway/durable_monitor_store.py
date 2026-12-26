@@ -230,7 +230,7 @@ class DurableMonitorStore:
                 "UPDATE monitor_containment_outbox SET attempts=attempts+1, "
                 "last_attempt_at=?, last_result=?, "
                 "delivered_at=CASE WHEN ?='APPLIED' THEN ? ELSE delivered_at END "
-                "WHERE operation_id=?",
+                "WHERE operation_id=? AND delivered_at IS NULL",
                 (now, result, result, now, operation_id),
             )
             db.commit()
