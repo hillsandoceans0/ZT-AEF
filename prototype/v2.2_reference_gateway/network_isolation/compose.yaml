@@ -11,10 +11,12 @@ services:
       RESOURCE_QUARANTINE_URL: http://resource:8081/quarantine
       MONITOR_DB_PATH: /data/monitor.sqlite3
       MONITOR_MISSING_TIMEOUT_SECONDS: ${MONITOR_MISSING_TIMEOUT_SECONDS:-10}
+      MONITOR_SWEEP_INTERVAL_SECONDS: ${MONITOR_SWEEP_INTERVAL_SECONDS:-1}
     volumes:
       - ../monitor_service.py:/app/monitor_service.py:ro
       - ../discrepancy_monitor.py:/app/discrepancy_monitor.py:ro
       - ../durable_monitor_store.py:/app/durable_monitor_store.py:ro
+      - ../monitor_sweeper.py:/app/monitor_sweeper.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
       - monitor_data:/data
     networks: [agent_net,resource_net]
