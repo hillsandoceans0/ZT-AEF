@@ -84,3 +84,12 @@ Each operation receives a configurable deadline (`MONITOR_MISSING_TIMEOUT_SECOND
 The unit suite includes restart recovery, missing-event timeout, successful three-source reconciliation, duplicate-source detection, invalid-signature rejection, and digest disagreement.
 
 **Operational note:** `docker compose down` preserves the named monitor volume. `docker compose down -v` deliberately deletes it and therefore destroys this prototype's persisted monitor evidence. The database is single-node SQLite, not distributed consensus or a tamper-proof audit store. The HMAC evidence keys remain lab fixtures, and a status-triggered timeout sweep is not a hard real-time detector: detection occurs on the next status request or ingest. Production still requires an independent scheduler, authenticated evidence identities, external audit anchoring, distributed durable state, and a tested resource-side containment actuator.
+
+
+## One-way resource-side quarantine milestone
+
+The monitor now sends a signed, one-way quarantine command to the protected resource whenever it records a discrepancy. The resource verifies the command independently and persists a quarantine latch in its own SQLite database. While latched, the resource rejects protected writes with HTTP 423 before authorization processing. The gateway is not given the control key and cannot clear the latch. There is deliberately no network/API unquarantine operation; recovery requires out-of-band operator intervention.
+
+The Docker integration suite now includes a quarantine probe. It submits invalidly signed evidence, requires the monitor to record a discrepancy and receive an actuator acknowledgement, then verifies that the resource itself rejects a subsequent write. This tests detection-to-enforcement rather than merely checking that an alert was emitted.
+
+The control channel currently uses a shared HMAC lab fixture and the resource's SQLite latch is single-node. It is not a production actuator or a cryptographic identity boundary. The probe demonstrates fail-closed containment for the tested resource endpoint, not atomic cancellation of already in-flight writes, coverage of every resource route, or resistance to host/privileged-container compromise. Production requires asymmetric monitor command signing, protected key custody, durable distributed resource state, explicit resource-wide scope mapping, operator recovery workflow, and adversarial race/route-coverage tests.
