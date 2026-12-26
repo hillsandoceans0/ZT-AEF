@@ -5,9 +5,9 @@ from urllib.request import Request,urlopen
 from dynamic_approval import decode_key,verify_dynamic_resource_artifact
 from quarantine_signing import decode_key as decode_qkey
 from resource_quarantine import ResourceQuarantine
-from telemetry_attestation import load_private_key,sign_attested_event
+from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,DurableSequence
 ISSUER=decode_key(os.environ["ISSUER_PUBLIC_KEY"]);KEY=load_private_key(os.environ["RESOURCE_TELEMETRY_PRIVATE_KEY"]);QKEY=decode_qkey(os.environ["RESOURCE_QUARANTINE_PUBLIC_KEY"]);MON=os.environ.get("MONITOR_URL","http://monitor:8090")
-Q=ResourceQuarantine(os.environ.get("RESOURCE_STATE_DB_PATH","/data/resource_state.sqlite3"),QKEY);LOCK=threading.Lock()
+Q=ResourceQuarantine(os.environ.get("RESOURCE_STATE_DB_PATH","/data/resource_state.sqlite3"),QKEY);SEQUENCE=DurableSequence(os.environ.get("TELEMETRY_SEQUENCE_DB","/data/resource_sequence.sqlite3"),"resource");LOCK=threading.Lock()
 def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
 def post(url,obj):
  req=Request(url,data=canon(obj),method="POST",headers={"Content-Type":"application/json"})
@@ -35,8 +35,8 @@ class Handler(BaseHTTPRequestHandler):
   if commit["status"]=="QUARANTINED":self.respond(423,{"error":"resource quarantined","operation_id":commit["quarantine_operation_id"]});return
   if commit["status"]=="REPLAY_REJECTED":self.respond(409,{"error":"resource replay rejected"});return
   try:
-   ch=json.loads(post(MON+"/telemetry-challenge",{"source":"resource","operation_id":op}))
-   receipt=sign_attested_event(KEY,source="resource",operation_id=op,request_digest=auth["request_digest"],sequence_number=Q.write_count(),nonce=ch["nonce"],observed_at=int(time.time()))
+   ch=json.loads(post(MON+"/telemetry-challenge",sign_challenge_request(KEY,source="resource",operation_id=op)))
+   receipt=sign_attested_event(KEY,source="resource",operation_id=op,request_digest=auth["request_digest"],sequence_number=SEQUENCE.next(),nonce=ch["nonce"],observed_at=int(time.time()))
    post(MON+"/resource-receipt",{"receipt":receipt})
   except Exception:self.respond(503,{"error":"effect may have occurred; attested receipt delivery failed; outcome UNKNOWN"});return
   self.respond(200,{"status":"SUCCEEDED","stored":body,"authorization":auth,"resource_receipt":receipt})

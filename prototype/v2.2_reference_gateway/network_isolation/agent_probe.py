@@ -2,9 +2,9 @@
 import hashlib,json,os,socket,time
 from urllib.error import HTTPError
 from urllib.request import Request,urlopen
-from telemetry_attestation import load_private_key,sign_attested_event
+from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,DurableSequence
 MON=os.environ.get("MONITOR_URL","http://monitor:8090");GW=os.environ.get("GATEWAY_URL","http://gateway:8080/execute")
-KEY=load_private_key(os.environ["AGENT_TELEMETRY_PRIVATE_KEY"])
+KEY=load_private_key(os.environ["AGENT_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=DurableSequence(os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/agent.sqlite3"),"agent")
 BODY={"principal":"test-human-operator","agent":"agent-probe","action":"write","resource":"records","audience":"demo-resource","parameters":{"record":{"message":"dynamic approved write"}},"context":{"purpose":"integration-test"},"operation_id":"dynamic-op-001","nonce":"dynamic-nonce-001","issued_at":1900000000,"expires_at":2200000000,"policy_version":"policy-dynamic-1","impact_tier":"LOW"}
 def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
 def post(url,obj):
@@ -17,9 +17,9 @@ def blocked(host):
  except OSError:return True
 def main():
  if not blocked(os.environ.get("RESOURCE_HOST","resource")) or not blocked(os.environ.get("RESOURCE_IP","172.30.0.10")):raise SystemExit("direct resource path reachable")
- digest=hashlib.sha256(canon(BODY)).hexdigest();code,ch=post(MON+"/telemetry-challenge",{"source":"agent","operation_id":BODY["operation_id"]})
+ digest=hashlib.sha256(canon(BODY)).hexdigest();code,ch=post(MON+"/telemetry-challenge",sign_challenge_request(KEY,source="agent",operation_id=BODY["operation_id"]))
  if code!=200:raise SystemExit("agent challenge issuance failed")
- att=sign_attested_event(KEY,source="agent",operation_id=BODY["operation_id"],request_digest=digest,sequence_number=time.monotonic_ns(),nonce=ch["nonce"],observed_at=int(time.time()))
+ att=sign_attested_event(KEY,source="agent",operation_id=BODY["operation_id"],request_digest=digest,sequence_number=SEQUENCE.next(),nonce=ch["nonce"],observed_at=int(time.time()))
  code,_=post(MON+"/agent-intent",{"attestation":att,"expected_digest":digest})
  if code!=200:raise SystemExit("agent attestation rejected")
  code,result=post(GW,BODY)

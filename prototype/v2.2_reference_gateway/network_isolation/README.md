@@ -157,3 +157,14 @@ The isolated live Docker attack probe uses a separately approved operation. It s
 The attack runs after the shared-resource happy path and autonomous quarantine probes because the resource quarantine latch is intentionally one-way and persists for the lifetime of the Compose test volume. The compromised-agent scenario uses a separate operation ID and a second fixture approval decision. The extra Compose overlay mounts the dispatch gate into the gateway without changing the ordinary topology.
 
 These tests demonstrate fail-closed dispatch for this specific signed false-agent / honest-PEP scenario. They do not protect against compromise of the gateway process itself, the monitor, the host, privileged containers, all source keys, or the resource process and its key together. The deterministic test keys remain public fixtures, and this remains a research prototype rather than production security assurance.
+
+
+## Authenticated challenge issuance and durable source counters
+
+The monitor no longer issues telemetry challenges to unauthenticated callers. Each challenge request is signed by the Ed25519 key assigned to the claimed source and includes a short-lived timestamp plus a one-use request nonce. The monitor verifies the signature against that source's enrolled public key, rejects stale/future requests and replayed request nonces, and applies a durable per-source request-rate limit before issuing an operation-bound challenge. Challenge-request nonce consumption, rate accounting, and challenge creation are committed in one SQLite transaction.
+
+Agent, PEP, and resource event sequence values now come from a durable SQLite counter rather than process-monotonic clock values. The Compose test topology gives the agent and PEP separate persistent volumes; the resource counter resides on its persistent resource-state volume. Counter allocation is transactional and concurrency-tested. A process restart therefore does not reset the source sequence while its volume is retained.
+
+New tests cover valid source authentication, cross-source key substitution, invalid signatures, stale/future requests, durable request replay rejection, per-source rate limiting, counter restart persistence, source isolation, and concurrent unique sequence allocation.
+
+**Important operational boundary:** the SQLite counter is durable only while its source volume/database remains intact and writable. It is not hardware-protected against rollback by a privileged host or storage administrator. Production multi-host deployments must use a strongly consistent transactional counter/nonce service or TPM/HSM-backed monotonic state, and source keys must be protected and rotated. Challenge rate limiting is per source and durable on the monitor's local database; production edge protection should additionally enforce network-level quotas and availability controls.

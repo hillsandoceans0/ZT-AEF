@@ -13,7 +13,7 @@ PUB={"agent":load_public_key(os.environ["AGENT_TELEMETRY_PUBLIC_KEY"]),"pep":loa
 QKEY=decode_key(os.environ["MONITOR_QUARANTINE_PRIVATE_KEY"]);QURL=os.environ.get("RESOURCE_QUARANTINE_URL","http://resource:8081/quarantine")
 DB=os.environ.get("MONITOR_DB_PATH","/data/monitor.sqlite3");MON=DiscrepancyMonitor({"agent":A,"pep":P,"resource":R})
 STORE=DurableMonitorStore(DB,MON,int(os.environ.get("MONITOR_MISSING_TIMEOUT_SECONDS","10")))
-VERIFY=TelemetryAttestationVerifier(os.environ.get("TELEMETRY_DB_PATH","/data/telemetry.sqlite3"),PUB,max_age_seconds=int(os.environ.get("TELEMETRY_MAX_AGE_SECONDS","30")),challenge_ttl_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_TTL_SECONDS","30")))
+VERIFY=TelemetryAttestationVerifier(os.environ.get("TELEMETRY_DB_PATH","/data/telemetry.sqlite3"),PUB,max_age_seconds=int(os.environ.get("TELEMETRY_MAX_AGE_SECONDS","30")),challenge_ttl_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_TTL_SECONDS","30")),challenge_request_max_age_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS","30")),challenge_rate_limit=int(os.environ.get("TELEMETRY_CHALLENGE_RATE_LIMIT","60")),challenge_rate_window_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS","60")))
 def normalize(envelope,source,event,outcome):
  x=VERIFY.verify_and_consume(envelope)
  if x["source"]!=source:raise ValueError("attested source does not match endpoint")
@@ -36,7 +36,7 @@ class Handler(BaseHTTPRequestHandler):
    n=int(self.headers.get("Content-Length","0"))
    if n<1 or n>65536:self.respond(413,{"error":"invalid body size"});return
    d=json.loads(self.rfile.read(n))
-   if self.path=="/telemetry-challenge":self.respond(200,VERIFY.issue_challenge(d.get("source"),d.get("operation_id")));return
+   if self.path=="/telemetry-challenge":self.respond(200,VERIFY.issue_authenticated_challenge(d));return
    if self.path=="/agent-intent":e=normalize(d["attestation"],"agent","INTENT","PROPOSED");expected=d["expected_digest"]
    elif self.path=="/pep-authorization":e=normalize(d["attestation"],"pep","AUTHORIZATION","ALLOW");expected=d["expected_digest"]
    elif self.path=="/resource-receipt":e=normalize(d["receipt"],"resource","EFFECT","SUCCEEDED");expected=e.request_digest

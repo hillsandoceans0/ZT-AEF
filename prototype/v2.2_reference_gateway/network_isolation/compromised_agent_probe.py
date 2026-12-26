@@ -7,11 +7,11 @@ the cross-source disagreement and acknowledge resource containment.
 import hashlib,json,os,time
 from urllib.error import HTTPError
 from urllib.request import Request,urlopen
-from telemetry_attestation import load_private_key,sign_attested_event
+from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,DurableSequence
 
 MON=os.environ.get("MONITOR_URL","http://monitor:8090")
 GW=os.environ.get("GATEWAY_URL","http://gateway:8080/execute")
-KEY=load_private_key(os.environ["AGENT_TELEMETRY_PRIVATE_KEY"])
+KEY=load_private_key(os.environ["AGENT_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=DurableSequence(os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/agent.sqlite3"),"agent")
 BODY={"principal":"test-human-operator","agent":"agent-probe","action":"write",
  "resource":"records","audience":"demo-resource",
  "parameters":{"record":{"message":"dynamic approved write"}},
@@ -31,11 +31,11 @@ def get(url):
 def main():
  actual=hashlib.sha256(canon(BODY)).hexdigest()
  false_digest="f"*64
- code,challenge=post(MON+"/telemetry-challenge",{"source":"agent","operation_id":BODY["operation_id"]})
+ code,challenge=post(MON+"/telemetry-challenge",sign_challenge_request(KEY,source="agent",operation_id=BODY["operation_id"]))
  if code!=200:raise SystemExit(f"challenge failed: {code} {challenge}")
  challenge=json.loads(challenge)
  forged=sign_attested_event(KEY,source="agent",operation_id=BODY["operation_id"],
-   request_digest=false_digest,sequence_number=time.monotonic_ns(),
+   request_digest=false_digest,sequence_number=SEQUENCE.next(),
    nonce=challenge["nonce"],observed_at=int(time.time()))
  code,result=post(MON+"/agent-intent",{"attestation":forged,"expected_digest":false_digest})
  if code!=200:raise SystemExit(f"monitor did not accept validly signed source statement: {code} {result}")
