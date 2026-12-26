@@ -4,9 +4,15 @@ services:
     build: .
     command: ["python", "/app/monitor_service.py"]
     environment:
-      AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-demo-agent-evidence-key-change-me}
-      PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
-      RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
+      AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-monitor-internal-agent-normalization-key}
+      PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-monitor-internal-pep-normalization-key}
+      RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-monitor-internal-resource-normalization-key}
+      AGENT_TELEMETRY_PUBLIC_KEY: ${AGENT_TELEMETRY_PUBLIC_KEY:-ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=}
+      PEP_TELEMETRY_PUBLIC_KEY: ${PEP_TELEMETRY_PUBLIC_KEY:-5/FioQvsVZr+oZXk3OhLaVaNXSywlj60RsBoXisX8vA=}
+      RESOURCE_TELEMETRY_PUBLIC_KEY: ${RESOURCE_TELEMETRY_PUBLIC_KEY:-rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc=}
+      TELEMETRY_DB_PATH: /data/telemetry.sqlite3
+      TELEMETRY_MAX_AGE_SECONDS: ${TELEMETRY_MAX_AGE_SECONDS:-30}
+      TELEMETRY_CHALLENGE_TTL_SECONDS: ${TELEMETRY_CHALLENGE_TTL_SECONDS:-30}
       MONITOR_QUARANTINE_PRIVATE_KEY: ${MONITOR_QUARANTINE_PRIVATE_KEY:-QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=}
       RESOURCE_QUARANTINE_URL: http://resource:8081/quarantine
       MONITOR_DB_PATH: /data/monitor.sqlite3
@@ -17,6 +23,7 @@ services:
       - ../discrepancy_monitor.py:/app/discrepancy_monitor.py:ro
       - ../durable_monitor_store.py:/app/durable_monitor_store.py:ro
       - ../monitor_sweeper.py:/app/monitor_sweeper.py:ro
+      - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
       - monitor_data:/data
     networks: [agent_net,resource_net]
@@ -106,12 +113,13 @@ services:
     command: ["python", "/app/resource_service.py"]
     environment:
       ISSUER_PUBLIC_KEY: ${ISSUER_PUBLIC_KEY:-knMI9T1nZVA9K2TBA6tapHIGqzlQLP6PmEQv21QxALc=}
-      RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
+      RESOURCE_TELEMETRY_PRIVATE_KEY: ${RESOURCE_TELEMETRY_PRIVATE_KEY:-QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A=}
       RESOURCE_QUARANTINE_PUBLIC_KEY: ${RESOURCE_QUARANTINE_PUBLIC_KEY:-IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=}
       RESOURCE_STATE_DB_PATH: /data/resource_state.sqlite3
       MONITOR_URL: http://monitor:8090
     volumes:
       - ./resource_service.py:/app/resource_service.py:ro
+      - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
       - ./resource_quarantine.py:/app/resource_quarantine.py:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
       - resource_state:/data
@@ -129,15 +137,17 @@ services:
       timeout: 2s
       retries: 15
   gateway:
-    image: python:3.12-slim
+    image: ztaef-crypto:local
+    build: .
     command: ["python", "/app/gateway_service.py"]
     environment:
       RESOURCE_URL: http://resource:8081/write
       AUTHORITY_URL: http://approval_authority:8091/authorize
       MONITOR_URL: http://monitor:8090
-      PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
+      PEP_TELEMETRY_PRIVATE_KEY: ${PEP_TELEMETRY_PRIVATE_KEY:-ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A=}
     volumes:
       - ./gateway_service.py:/app/gateway_service.py:ro
+      - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
     networks: [agent_net,resource_net,gateway_auth_net]
     depends_on:
       resource: {condition: service_healthy}
@@ -163,16 +173,18 @@ services:
     read_only: true
     security_opt: [no-new-privileges:true]
   agent_probe:
-    image: python:3.12-slim
+    image: ztaef-crypto:local
+    build: .
     command: ["python","/app/agent_probe.py"]
     environment:
       GATEWAY_URL: http://gateway:8080/execute
       MONITOR_URL: http://monitor:8090
-      AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-demo-agent-evidence-key-change-me}
+      AGENT_TELEMETRY_PRIVATE_KEY: ${AGENT_TELEMETRY_PRIVATE_KEY:-AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=}
       RESOURCE_HOST: resource
       RESOURCE_IP: 172.30.0.10
     volumes:
       - ./agent_probe.py:/app/agent_probe.py:ro
+      - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
     networks: [agent_net]
     depends_on:
       gateway: {condition: service_healthy}
