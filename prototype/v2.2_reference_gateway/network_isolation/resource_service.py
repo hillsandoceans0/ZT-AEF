@@ -19,8 +19,6 @@ QUARANTINE = ResourceQuarantine(
     os.environ.get("RESOURCE_STATE_DB_PATH", "/data/resource_state.sqlite3"),
     CONTROL_KEY,
 )
-used = set()
-sequence = 0
 lock = threading.Lock()
 
 
@@ -80,26 +78,21 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(403, {"error": str(exc)})
             return
 
-        global sequence
-        with lock:
-            quarantine = QUARANTINE.status()
-            if quarantine["active"]:
-                self.respond(423, {"error": "resource quarantined",
-                                   "reason": quarantine["reason"],
-                                   "operation_id": quarantine["operation_id"]})
-                return
-            op = auth["operation_id"]
-            if op in used:
-                self.respond(409, {"error": "resource-side replay rejected"})
-                return
-            used.add(op)
-            sequence += 1
-            receipt = signed_receipt({
-                "source": "protected-resource", "operation_id": op,
-                "request_digest": auth["request_digest"], "outcome": "SUCCEEDED",
-                "resource_sequence": sequence, "observed_at": int(time.time()),
-            })
-
+        op = auth["operation_id"]
+        committed = QUARANTINE.apply_write(op, auth["request_digest"], body, int(time.time()))
+        if committed["status"] == "QUARANTINED":
+            self.respond(423, {"error": "resource quarantined",
+                               "reason": committed["reason"],
+                               "operation_id": committed["quarantine_operation_id"]})
+            return
+        if committed["status"] == "REPLAY_REJECTED":
+            self.respond(409, {"error": "resource-side replay rejected"})
+            return
+        receipt = signed_receipt({
+            "source": "protected-resource", "operation_id": op,
+            "request_digest": auth["request_digest"], "outcome": "SUCCEEDED",
+            "resource_sequence": QUARANTINE.write_count(), "observed_at": int(time.time()),
+        })
         try:
             send_receipt(receipt)
         except Exception:
