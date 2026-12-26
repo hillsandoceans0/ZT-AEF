@@ -36,13 +36,15 @@ jobs:
       - name: Run isolated network-path bypass probe
         working-directory: prototype/v2.2_reference_gateway/network_isolation
         run: |
-          docker compose up -d monitor resource gateway
+          # Use one merged Compose model for the entire run. Switching models
+          # mid-run recreates dependencies and can rerun the one-use approval harness.
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml up -d monitor resource gateway
           # First prove a legitimate, fully evidenced operation succeeds.
-          docker compose run --rm agent_probe
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm agent_probe
           # Then simulate first-use theft of a pre-issued artifact. Its resource
           # receipt arrives without matching agent/PEP evidence and must time out.
-          docker compose run --rm gateway_attack_probe
-          docker compose run --rm quarantine_probe
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm gateway_attack_probe
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm quarantine_probe
           # Finally, isolate a fresh approved operation: the agent signs a false
           # digest while the PEP sees the real request. The gateway must not dispatch.
           docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm compromised_agent_probe
