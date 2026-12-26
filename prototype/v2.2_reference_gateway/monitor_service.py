@@ -67,9 +67,17 @@ def dispatch_resource_quarantine(status):
         return "DELIVERY_FAILED"
 
 
+def dispatch_and_record(status):
+    """Attempt delivery and durably retain acknowledgement/retry state."""
+    result = dispatch_resource_quarantine(status)
+    if status.get("quarantined"):
+        STORE.record_containment_attempt(status["operation_id"], result)
+    return result
+
+
 def dispatch_swept_finding(status):
-    """Contain a timeout finding even when no client makes another request."""
-    return dispatch_resource_quarantine(status)
+    """Deliver containment for findings discovered without inbound requests."""
+    return dispatch_and_record(status)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -97,7 +105,8 @@ class Handler(BaseHTTPRequestHandler):
             STORE.ingest(event, expected_digest)
             STORE.sweep_timeouts()
             status = STORE.status(event.operation_id)
-            status["containment"] = dispatch_resource_quarantine(status)
+            status["containment"] = dispatch_and_record(status)
+            status["containment_delivery"] = STORE.containment_status(event.operation_id)
             self.respond(200, status)
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             self.respond(400, {"error": str(exc)})
@@ -112,7 +121,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         STORE.sweep_timeouts()
         status = STORE.status(operation_id)
-        status["containment"] = dispatch_resource_quarantine(status)
+        status["containment"] = dispatch_and_record(status)
+        status["containment_delivery"] = STORE.containment_status(operation_id)
         self.respond(200, status)
 
     def respond(self, status, obj):
