@@ -1,4 +1,4 @@
-"""SQLite-backed event correlation and missing-event timeout handling.
+"""SQLite-backed event correlation, timeout detection, and containment outbox.
 
 Research prototype only. SQLite durability is single-node; it is not a
 distributed consensus, tamper-proof audit, or production containment system.
@@ -63,6 +63,17 @@ class DurableMonitorStore:
                     created_at INTEGER NOT NULL,
                     cleared_at INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS monitor_containment_outbox (
+                    operation_id TEXT PRIMARY KEY,
+                    reason TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_attempt_at INTEGER,
+                    last_result TEXT,
+                    delivered_at INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_containment_pending
+                    ON monitor_containment_outbox(delivered_at, created_at);
             """)
 
     @staticmethod
@@ -86,6 +97,22 @@ class DurableMonitorStore:
             "reason=excluded.reason, created_at=excluded.created_at, cleared_at=NULL",
             (operation_id, finding.reason, now),
         )
+        db.execute("""
+            INSERT INTO monitor_containment_outbox
+                (operation_id,reason,created_at,attempts,last_attempt_at,last_result,delivered_at)
+            VALUES(?,?,?,0,NULL,NULL,NULL)
+            ON CONFLICT(operation_id) DO UPDATE SET
+                reason=excluded.reason,
+                created_at=excluded.created_at,
+                attempts=CASE WHEN monitor_containment_outbox.reason != excluded.reason
+                              THEN 0 ELSE monitor_containment_outbox.attempts END,
+                last_attempt_at=CASE WHEN monitor_containment_outbox.reason != excluded.reason
+                                     THEN NULL ELSE monitor_containment_outbox.last_attempt_at END,
+                last_result=CASE WHEN monitor_containment_outbox.reason != excluded.reason
+                                 THEN NULL ELSE monitor_containment_outbox.last_result END,
+                delivered_at=CASE WHEN monitor_containment_outbox.reason != excluded.reason
+                                  THEN NULL ELSE monitor_containment_outbox.delivered_at END
+        """, (operation_id, finding.reason, now))
 
     def _validate(self, event: Evidence, expected_digest: str, now: int):
         key = self.monitor.source_keys.get(event.source)
@@ -184,6 +211,38 @@ class DurableMonitorStore:
                 expired.append(op)
             db.commit()
         return expired
+
+    def pending_containments(self):
+        """Return durable quarantine deliveries that have not been acknowledged."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT operation_id,reason,attempts,last_result FROM monitor_containment_outbox "
+                "WHERE delivered_at IS NULL ORDER BY created_at,operation_id"
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def record_containment_attempt(self, operation_id: str, result: str,
+                                   now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "UPDATE monitor_containment_outbox SET attempts=attempts+1, "
+                "last_attempt_at=?, last_result=?, "
+                "delivered_at=CASE WHEN ?='APPLIED' THEN ? ELSE delivered_at END "
+                "WHERE operation_id=?",
+                (now, result, result, now, operation_id),
+            )
+            db.commit()
+        return self.containment_status(operation_id)
+
+    def containment_status(self, operation_id: str):
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT operation_id,reason,attempts,last_attempt_at,last_result,delivered_at "
+                "FROM monitor_containment_outbox WHERE operation_id=?", (operation_id,)
+            ).fetchone()
+            return dict(row) if row else None
 
     def status(self, operation_id: str):
         with self._connect() as db:
