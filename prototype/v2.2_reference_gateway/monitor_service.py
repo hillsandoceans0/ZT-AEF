@@ -76,8 +76,8 @@ def dispatch_and_record(status):
 
 
 def dispatch_swept_finding(status):
-    """Deliver containment for findings discovered without inbound requests."""
-    return dispatch_and_record(status)
+    """Deliver containment; the sweeper records the attempt in the outbox."""
+    return dispatch_resource_quarantine(status)
 
 
 class Handler(BaseHTTPRequestHandler):
