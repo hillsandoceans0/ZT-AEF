@@ -54,5 +54,25 @@ class ResourceQuarantineTests(unittest.TestCase):
             self.quarantine.apply({"payload": {}, "signature": "x"}, NOW)
 
 
+    def test_resource_write_is_durable_and_replay_safe_after_restart(self):
+        first = self.quarantine.apply_write("op-write-1", "digest-1", {"value": 7}, NOW)
+        self.assertEqual(first["status"], "COMMITTED")
+        restarted = ResourceQuarantine(self.path, KEY)
+        replay = restarted.apply_write("op-write-1", "digest-1", {"value": 7}, NOW + 1)
+        self.assertEqual(replay["status"], "REPLAY_REJECTED")
+        self.assertEqual(restarted.write_count(), 1)
+
+    def test_quarantine_and_resource_effect_share_atomic_store(self):
+        self.quarantine.apply(command(), NOW)
+        result = self.quarantine.apply_write("op-write-blocked", "digest-x", {"value": 9}, NOW + 1)
+        self.assertEqual(result["status"], "QUARANTINED")
+        self.assertEqual(self.quarantine.write_count(), 0)
+
+    def test_distinct_operations_commit_once_each(self):
+        self.assertEqual(self.quarantine.apply_write("op-a", "d-a", {"n": 1}, NOW)["status"], "COMMITTED")
+        self.assertEqual(self.quarantine.apply_write("op-b", "d-b", {"n": 2}, NOW)["status"], "COMMITTED")
+        self.assertEqual(self.quarantine.write_count(), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
