@@ -61,6 +61,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/write":
             self.send_error(404)
             return
+        with lock:
+            quarantine = QUARANTINE.status()
+            if quarantine["active"]:
+                self.respond(423, {"error": "resource quarantined",
+                                   "reason": quarantine["reason"],
+                                   "operation_id": quarantine["operation_id"]})
+                return
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if size < 1 or size > 65536:
