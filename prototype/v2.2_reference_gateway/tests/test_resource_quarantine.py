@@ -1,0 +1,56 @@
+import os
+import tempfile
+import unittest
+
+from resource_quarantine import ResourceQuarantine, sign_quarantine_command
+
+KEY = b"monitor-resource-control-test-key"
+NOW = 1_800_000_000
+
+
+def command(operation_id="op-quarantine", reason="MISSING_PEP_EVIDENCE", issued_at=NOW):
+    payload = {"operation_id": operation_id, "reason": reason, "issued_at": issued_at}
+    return {"payload": payload, "signature": sign_quarantine_command(KEY, payload)}
+
+
+class ResourceQuarantineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.temp.name, "resource-state.sqlite3")
+        self.quarantine = ResourceQuarantine(self.path, KEY)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_resource_starts_unquarantined(self):
+        self.assertEqual(self.quarantine.status(), {"active": False})
+
+    def test_valid_command_persistently_latches_resource(self):
+        status = self.quarantine.apply(command(), NOW)
+        self.assertTrue(status["active"])
+        self.assertEqual(status["operation_id"], "op-quarantine")
+        restarted = ResourceQuarantine(self.path, KEY)
+        self.assertTrue(restarted.status()["active"])
+
+    def test_forged_command_is_rejected(self):
+        bad = command()
+        bad["signature"] = "0" * 64
+        with self.assertRaisesRegex(PermissionError, "signature invalid"):
+            self.quarantine.apply(bad, NOW)
+        self.assertFalse(self.quarantine.status()["active"])
+
+    def test_expired_command_is_rejected(self):
+        with self.assertRaisesRegex(PermissionError, "expired"):
+            self.quarantine.apply(command(issued_at=NOW - 61), NOW)
+
+    def test_future_command_is_rejected(self):
+        with self.assertRaisesRegex(PermissionError, "future"):
+            self.quarantine.apply(command(issued_at=NOW + 1), NOW)
+
+    def test_malformed_command_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "missing required"):
+            self.quarantine.apply({"payload": {}, "signature": "x"}, NOW)
+
+
+if __name__ == "__main__":
+    unittest.main()
