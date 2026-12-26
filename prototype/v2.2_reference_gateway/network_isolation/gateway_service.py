@@ -15,10 +15,14 @@ RESOURCE_TLS=None
 if RESOURCE.startswith("https://"):
  RESOURCE_TLS=ssl.create_default_context(cafile=os.environ["RESOURCE_TLS_CA_FILE"])
  RESOURCE_TLS.load_cert_chain(os.environ["RESOURCE_TLS_CLIENT_CERT_FILE"],os.environ["RESOURCE_TLS_CLIENT_KEY_FILE"])
+MONITOR_TLS=None
+if MON.startswith("https://"):
+ MONITOR_TLS=ssl.create_default_context(cafile=os.environ["MONITOR_TLS_CA_FILE"])
+ MONITOR_TLS.load_cert_chain(os.environ["MONITOR_TLS_CLIENT_CERT_FILE"],os.environ["MONITOR_TLS_CLIENT_KEY_FILE"])
 def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
 def post(url,obj,headers=None):
  req=Request(url,data=canon(obj),method="POST",headers={"Content-Type":"application/json",**(headers or {})})
- context=AUTH_TLS if url==AUTH else (RESOURCE_TLS if url.startswith(RESOURCE) else None)
+ context=AUTH_TLS if url==AUTH else (RESOURCE_TLS if url.startswith(RESOURCE) else (MONITOR_TLS if url.startswith(MON) else None))
  with urlopen(req,timeout=4,context=context) as r:return r.read()
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
@@ -48,4 +52,11 @@ class Handler(BaseHTTPRequestHandler):
   except Exception:self.send_error(502,"resource outcome unknown");return
   self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(result)));self.end_headers();self.wfile.write(result)
  def log_message(self,*a):pass
-ThreadingHTTPServer(("0.0.0.0",8080),Handler).serve_forever()
+server=ThreadingHTTPServer(("0.0.0.0",8080),Handler)
+if os.environ.get("GATEWAY_TLS_REQUIRED","false").lower()=="true":
+ tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ tls.load_cert_chain(os.environ["GATEWAY_TLS_CERT_FILE"],os.environ["GATEWAY_TLS_KEY_FILE"])
+ tls.load_verify_locations(cafile=os.environ["GATEWAY_TLS_CA_FILE"])
+ tls.verify_mode=ssl.CERT_REQUIRED
+ server.socket=tls.wrap_socket(server.socket,server_side=True)
+server.serve_forever()

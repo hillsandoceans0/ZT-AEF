@@ -172,7 +172,7 @@ New tests cover valid source authentication, cross-source key substitution, inva
 
 ## OIDC/KMS production-trust profile
 
-An optional `compose.production-trust.yaml` now wires the active gateway approval call to a separate OIDC + AWS KMS authority. The identity API requires phishing-resistant OIDC claims, administrator-governed enrollment/revocation/key rotation, durable request-bound approval records, one-use consumption, and mTLS between the identity service and authority. The authority signs the existing resource capability format with a KMS-held Ed25519 key; the resource verifies it with the matching out-of-band public key. No fixture approval keys are used on this profile.
+An optional `compose.production-trust.yaml` now wires the active gateway approval call to a separate OIDC + AWS KMS authority. The identity API requires phishing-resistant OIDC claims, administrator-governed enrollment/revocation/key rotation, durable request-bound approval records, one-use consumption, and mTLS across identity, agent-to-gateway, gateway-to-authority, telemetry, and resource-control network hops. The authority signs the existing resource capability format with a KMS-held Ed25519 key; the resource verifies it with the matching out-of-band public key. No fixture approval keys are used on this profile.
 
 See [PRODUCTION_TRUST_DEPLOYMENT.md](PRODUCTION_TRUST_DEPLOYMENT.md) for required IdP claims, KMS key/IAM configuration, mTLS certificate requirements, launch procedure, API contracts, and explicit limitations. This profile is not enabled by default. It requires real external OIDC/KMS/TLS configuration and currently retains single-node SQLite persistence; it must not be deployed as a multi-replica service until the distributed-store migration is complete.
 

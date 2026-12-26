@@ -8,6 +8,10 @@ services:
       RESOURCE_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
       RESOURCE_TLS_CLIENT_CERT_FILE: /run/ztaef/tls/monitor-resource-client.crt
       RESOURCE_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/monitor-resource-client.key
+      MONITOR_TLS_REQUIRED: "true"
+      MONITOR_TLS_CERT_FILE: /run/ztaef/tls/monitor-server.crt
+      MONITOR_TLS_KEY_FILE: /run/ztaef/tls/monitor-server.key
+      MONITOR_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
@@ -92,13 +96,39 @@ services:
       timeout: 2s
       retries: 20
 
+  agent_probe:
+    environment:
+      GATEWAY_URL: https://gateway:8080/execute
+      GATEWAY_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
+      GATEWAY_TLS_CLIENT_CERT_FILE: /run/ztaef/tls/agent-gateway-client.crt
+      GATEWAY_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/agent-gateway-client.key
+      MONITOR_URL: https://monitor:8090
+      MONITOR_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
+      MONITOR_TLS_CLIENT_CERT_FILE: /run/ztaef/tls/agent-monitor-client.crt
+      MONITOR_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/agent-monitor-client.key
+      TELEMETRY_SEQUENCE_BACKEND: postgres
+      TELEMETRY_DATABASE_URL: "${RESOURCE_DATABASE_URL:?Set RESOURCE_DATABASE_URL}"
+    volumes:
+      - ./distributed_state.py:/app/distributed_state.py:ro
+      - ./production_identity.py:/app/production_identity.py:ro
+      - ./quarantine_signing.py:/app/quarantine_signing.py:ro
+      - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
+
   gateway:
     environment:
+      GATEWAY_TLS_REQUIRED: "true"
+      GATEWAY_TLS_CERT_FILE: /run/ztaef/tls/gateway-server.crt
+      GATEWAY_TLS_KEY_FILE: /run/ztaef/tls/gateway-server.key
+      GATEWAY_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
       AUTHORITY_URL: https://production_approval_authority:8095/authorize
       AUTHORITY_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
       AUTHORITY_TLS_CLIENT_CERT_FILE: /run/ztaef/tls/gateway-client.crt
       AUTHORITY_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/gateway-client.key
       RESOURCE_URL: https://resource:8081/write
+      MONITOR_URL: https://monitor:8090
+      MONITOR_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
+      MONITOR_TLS_CLIENT_CERT_FILE: /run/ztaef/tls/gateway-monitor-client.crt
+      MONITOR_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/gateway-monitor-client.key
       RESOURCE_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
       RESOURCE_TLS_CLIENT_CERT_FILE: /run/ztaef/tls/gateway-resource-client.crt
       RESOURCE_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/gateway-resource-client.key
@@ -119,6 +149,10 @@ services:
       RESOURCE_DATABASE_URL: "${RESOURCE_DATABASE_URL:?Set RESOURCE_DATABASE_URL}"
       TELEMETRY_SEQUENCE_BACKEND: postgres
       TELEMETRY_DATABASE_URL: "${RESOURCE_DATABASE_URL:?Set RESOURCE_DATABASE_URL}"
+      MONITOR_URL: https://monitor:8090
+      MONITOR_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
+      MONITOR_TLS_CLIENT_CERT_FILE: /run/ztaef/tls/resource-monitor-client.crt
+      MONITOR_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/resource-monitor-client.key
       RESOURCE_TLS_REQUIRED: "true"
       RESOURCE_TLS_CERT_FILE: /run/ztaef/tls/resource-server.crt
       RESOURCE_TLS_KEY_FILE: /run/ztaef/tls/resource-server.key

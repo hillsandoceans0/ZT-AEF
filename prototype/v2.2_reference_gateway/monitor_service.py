@@ -63,4 +63,11 @@ class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a):pass
 if __name__=="__main__":
  TimeoutSweeper(STORE,contain,interval_seconds=float(os.environ.get("MONITOR_SWEEP_INTERVAL_SECONDS","1"))).start()
- ThreadingHTTPServer(("0.0.0.0",8090),Handler).serve_forever()
+ server=ThreadingHTTPServer(("0.0.0.0",8090),Handler)
+ if os.environ.get("MONITOR_TLS_REQUIRED","false").lower()=="true":
+  tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+  tls.load_cert_chain(os.environ["MONITOR_TLS_CERT_FILE"],os.environ["MONITOR_TLS_KEY_FILE"])
+  tls.load_verify_locations(cafile=os.environ["MONITOR_TLS_CA_FILE"])
+  tls.verify_mode=ssl.CERT_REQUIRED
+  server.socket=tls.wrap_socket(server.socket,server_side=True)
+ server.serve_forever()

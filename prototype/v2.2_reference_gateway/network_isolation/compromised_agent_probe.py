@@ -4,7 +4,7 @@ The independent PEP sees the actual approved request. The gateway must reject
 dispatch before contacting the protected resource, and the monitor must record
 the cross-source disagreement and acknowledge resource containment.
 """
-import hashlib,json,os,time
+import hashlib,json,os,ssl,time
 from urllib.error import HTTPError
 from urllib.request import Request,urlopen
 from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,sequence_for_source
@@ -12,6 +12,14 @@ from telemetry_attestation import load_private_key,sign_attested_event,sign_chal
 MON=os.environ.get("MONITOR_URL","http://monitor:8090")
 GW=os.environ.get("GATEWAY_URL","http://gateway:8080/execute")
 KEY=load_private_key(os.environ["AGENT_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=sequence_for_source("agent",os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/agent.sqlite3"))
+MONITOR_TLS=None
+GATEWAY_TLS=None
+if GW.startswith("https://"):
+ GATEWAY_TLS=ssl.create_default_context(cafile=os.environ["GATEWAY_TLS_CA_FILE"])
+ GATEWAY_TLS.load_cert_chain(os.environ["GATEWAY_TLS_CLIENT_CERT_FILE"],os.environ["GATEWAY_TLS_CLIENT_KEY_FILE"])
+if MON.startswith("https://"):
+ MONITOR_TLS=ssl.create_default_context(cafile=os.environ["MONITOR_TLS_CA_FILE"])
+ MONITOR_TLS.load_cert_chain(os.environ["MONITOR_TLS_CLIENT_CERT_FILE"],os.environ["MONITOR_TLS_CLIENT_KEY_FILE"])
 BODY={"principal":"test-human-operator","agent":"agent-probe","action":"write",
  "resource":"records","audience":"demo-resource",
  "parameters":{"record":{"message":"dynamic approved write"}},
@@ -23,10 +31,10 @@ def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_asci
 def post(url,obj):
  req=Request(url,data=canon(obj),method="POST",headers={"Content-Type":"application/json"})
  try:
-  with urlopen(req,timeout=5) as r:return r.status,r.read().decode(errors="replace")
+  with urlopen(req,timeout=5,context=MONITOR_TLS if url.startswith(MON) else (GATEWAY_TLS if url.startswith(GW) else None)) as r:return r.status,r.read().decode(errors="replace")
  except HTTPError as e:return e.code,e.read().decode(errors="replace")
 def get(url):
- with urlopen(Request(url),timeout=5) as r:return json.loads(r.read())
+ with urlopen(Request(url),timeout=5,context=MONITOR_TLS) as r:return json.loads(r.read())
 
 def main():
  actual=hashlib.sha256(canon(BODY)).hexdigest()

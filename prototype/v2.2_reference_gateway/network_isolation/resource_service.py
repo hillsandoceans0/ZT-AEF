@@ -13,10 +13,14 @@ if os.environ.get("RESOURCE_STORAGE_BACKEND", "sqlite").lower() == "postgres":
 else:
  Q=ResourceQuarantine(os.environ.get("RESOURCE_STATE_DB_PATH","/data/resource_state.sqlite3"),QKEY)
 SEQUENCE=sequence_for_source("resource",os.environ.get("TELEMETRY_SEQUENCE_DB","/data/resource_sequence.sqlite3"));LOCK=threading.Lock()
+MONITOR_TLS=None
+if MON.startswith("https://"):
+ MONITOR_TLS=ssl.create_default_context(cafile=os.environ["MONITOR_TLS_CA_FILE"])
+ MONITOR_TLS.load_cert_chain(os.environ["MONITOR_TLS_CLIENT_CERT_FILE"],os.environ["MONITOR_TLS_CLIENT_KEY_FILE"])
 def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
 def post(url,obj):
  req=Request(url,data=canon(obj),method="POST",headers={"Content-Type":"application/json"})
- with urlopen(req,timeout=3) as r:return r.read()
+ with urlopen(req,timeout=3,context=MONITOR_TLS if url.startswith(MON) else None) as r:return r.read()
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   if self.path=="/quarantine":
