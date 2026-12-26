@@ -39,6 +39,14 @@ class ResourceQuarantine:
                     command_digest TEXT NOT NULL
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS resource_writes (
+                    operation_id TEXT PRIMARY KEY,
+                    request_digest TEXT NOT NULL,
+                    body_json TEXT NOT NULL,
+                    committed_at INTEGER NOT NULL
+                )
+            """)
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -85,6 +93,28 @@ class ResourceQuarantine:
             db.commit()
         return self.status()
 
+    def apply_write(self, operation_id: str, request_digest: str, body: dict, now: int):
+        """Atomically enforce quarantine, reject replay, and commit the lab resource effect."""
+        if not operation_id or not request_digest:
+            raise ValueError("operation id and request digest are required")
+        body_json = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            latch = db.execute("SELECT active, operation_id, reason FROM quarantine_latch WHERE singleton=1").fetchone()
+            if latch is not None and latch["active"]:
+                db.rollback()
+                return {"status": "QUARANTINED", "reason": latch["reason"], "quarantine_operation_id": latch["operation_id"]}
+            try:
+                db.execute("INSERT INTO resource_writes(operation_id,request_digest,body_json,committed_at) VALUES(?,?,?,?)", (operation_id, request_digest, body_json, int(now)))
+            except sqlite3.IntegrityError:
+                db.rollback()
+                return {"status": "REPLAY_REJECTED"}
+            db.commit()
+        return {"status": "COMMITTED"}
+
+    def write_count(self) -> int:
+        with self._connect() as db:
+            return db.execute("SELECT COUNT(*) FROM resource_writes").fetchone()[0]
     def status(self):
         with self._connect() as db:
             row = db.execute(
