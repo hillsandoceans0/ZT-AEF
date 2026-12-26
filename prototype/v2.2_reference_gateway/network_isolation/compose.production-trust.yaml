@@ -104,14 +104,9 @@ services:
       RESOURCE_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/gateway-resource-client.key
       TELEMETRY_SEQUENCE_BACKEND: postgres
       TELEMETRY_DATABASE_URL: "${RESOURCE_DATABASE_URL:?Set RESOURCE_DATABASE_URL}"
-      RESOURCE_TLS_REQUIRED: "true"
-      RESOURCE_TLS_CERT_FILE: /run/ztaef/tls/resource-server.crt
-      RESOURCE_TLS_KEY_FILE: /run/ztaef/tls/resource-server.key
-      RESOURCE_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
-      - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
       - ./quarantine_signing.py:/app/quarantine_signing.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
     depends_on:
@@ -124,9 +119,14 @@ services:
       RESOURCE_DATABASE_URL: "${RESOURCE_DATABASE_URL:?Set RESOURCE_DATABASE_URL}"
       TELEMETRY_SEQUENCE_BACKEND: postgres
       TELEMETRY_DATABASE_URL: "${RESOURCE_DATABASE_URL:?Set RESOURCE_DATABASE_URL}"
+      RESOURCE_TLS_REQUIRED: "true"
+      RESOURCE_TLS_CERT_FILE: /run/ztaef/tls/resource-server.crt
+      RESOURCE_TLS_KEY_FILE: /run/ztaef/tls/resource-server.key
+      RESOURCE_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
+      - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
 
 
 networks:
