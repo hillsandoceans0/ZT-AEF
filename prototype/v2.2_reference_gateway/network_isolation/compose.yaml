@@ -175,6 +175,21 @@ services:
       approval_probe: {condition: service_completed_successfully}
     read_only: true
     security_opt: [no-new-privileges:true]
+  quarantine_probe:
+    image: python:3.12-slim
+    command: ["python", "/app/quarantine_probe.py"]
+    environment:
+      MONITOR_URL: http://monitor:8090
+      RESOURCE_URL: http://resource:8081/write
+    volumes:
+      - ./quarantine_probe.py:/app/quarantine_probe.py:ro
+    networks: [resource_net]
+    depends_on:
+      monitor: {condition: service_healthy}
+      resource: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+
 networks:
   agent_net:
   gateway_auth_net:
