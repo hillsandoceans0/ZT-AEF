@@ -1,4 +1,4 @@
-"""Periodic missing-evidence detection independent of inbound monitor traffic."""
+"""Periodic missing-evidence detection and durable containment delivery retries."""
 from threading import Event, Thread
 
 
@@ -14,14 +14,21 @@ class TimeoutSweeper:
 
     def run_once(self, now=None):
         expired = self.store.sweep_timeouts(now=now)
-        for operation_id in expired:
-            status = self.store.status(operation_id)
+        # Process the durable outbox on every pass, not only on the pass that
+        # first detects a finding. Failed or unconfirmed delivery stays pending.
+        pending = self.store.pending_containments()
+        attempted = []
+        for item in pending:
+            status = self.store.status(item["operation_id"])
             try:
-                self.on_finding(status)
+                result = self.on_finding(status)
             except Exception:
-                # A containment delivery failure must not kill future sweeps.
-                continue
-        return expired
+                result = "DELIVERY_FAILED"
+            self.store.record_containment_attempt(
+                item["operation_id"], result, now=now
+            )
+            attempted.append({"operation_id": item["operation_id"], "result": result})
+        return {"expired": expired, "containment_attempts": attempted}
 
     def _run(self):
         while not self._stop.is_set():
