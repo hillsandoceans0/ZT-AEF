@@ -70,6 +70,12 @@ jobs:
           # Finally, isolate a fresh approved operation: the agent signs a false
           # digest while the PEP sees the real request. The gateway must not dispatch.
           docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm compromised_agent_probe
+      - name: Dump network-isolation service logs on failure
+        if: failure()
+        working-directory: prototype/v2.2_reference_gateway/network_isolation
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
       - name: Tear down network probe
         if: always()
         working-directory: prototype/v2.2_reference_gateway/network_isolation
