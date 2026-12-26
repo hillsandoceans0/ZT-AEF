@@ -1,12 +1,13 @@
 services:
   monitor:
-    image: python:3.12-slim
+    image: ztaef-crypto:local
+    build: .
     command: ["python", "/app/monitor_service.py"]
     environment:
       AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-demo-agent-evidence-key-change-me}
       PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
       RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
-      RESOURCE_CONTROL_KEY: ${RESOURCE_CONTROL_KEY:-demo-resource-control-key-change-me}
+      MONITOR_QUARANTINE_PRIVATE_KEY: ${MONITOR_QUARANTINE_PRIVATE_KEY:-QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=}
       RESOURCE_QUARANTINE_URL: http://resource:8081/quarantine
       MONITOR_DB_PATH: /data/monitor.sqlite3
       MONITOR_MISSING_TIMEOUT_SECONDS: ${MONITOR_MISSING_TIMEOUT_SECONDS:-10}
@@ -14,6 +15,7 @@ services:
       - ../monitor_service.py:/app/monitor_service.py:ro
       - ../discrepancy_monitor.py:/app/discrepancy_monitor.py:ro
       - ../durable_monitor_store.py:/app/durable_monitor_store.py:ro
+      - ./quarantine_signing.py:/app/quarantine_signing.py:ro
       - monitor_data:/data
     networks: [agent_net,resource_net]
     read_only: true
@@ -103,12 +105,13 @@ services:
     environment:
       ISSUER_PUBLIC_KEY: ${ISSUER_PUBLIC_KEY:-knMI9T1nZVA9K2TBA6tapHIGqzlQLP6PmEQv21QxALc=}
       RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
-      RESOURCE_CONTROL_KEY: ${RESOURCE_CONTROL_KEY:-demo-resource-control-key-change-me}
+      RESOURCE_QUARANTINE_PUBLIC_KEY: ${RESOURCE_QUARANTINE_PUBLIC_KEY:-IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=}
       RESOURCE_STATE_DB_PATH: /data/resource_state.sqlite3
       MONITOR_URL: http://monitor:8090
     volumes:
       - ./resource_service.py:/app/resource_service.py:ro
       - ./resource_quarantine.py:/app/resource_quarantine.py:ro
+      - ./quarantine_signing.py:/app/quarantine_signing.py:ro
       - resource_state:/data
       - ./dynamic_approval.py:/app/dynamic_approval.py:ro
     networks:
@@ -125,7 +128,7 @@ services:
       retries: 15
   gateway:
     image: python:3.12-slim
-    command: ["python","/app/gateway_service.py"]
+    command: ["python", "/app/gateway_service.py"]
     environment:
       RESOURCE_URL: http://resource:8081/write
       AUTHORITY_URL: http://approval_authority:8091/authorize
@@ -204,5 +207,4 @@ networks:
 
 volumes:
   monitor_data:
-
   resource_state:
