@@ -6,6 +6,8 @@ services:
       AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-demo-agent-evidence-key-change-me}
       PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
       RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
+      RESOURCE_CONTROL_KEY: ${RESOURCE_CONTROL_KEY:-demo-resource-control-key-change-me}
+      RESOURCE_QUARANTINE_URL: http://resource:8081/quarantine
       MONITOR_DB_PATH: /data/monitor.sqlite3
       MONITOR_MISSING_TIMEOUT_SECONDS: ${MONITOR_MISSING_TIMEOUT_SECONDS:-10}
     volumes:
@@ -101,9 +103,13 @@ services:
     environment:
       ISSUER_PUBLIC_KEY: ${ISSUER_PUBLIC_KEY:-knMI9T1nZVA9K2TBA6tapHIGqzlQLP6PmEQv21QxALc=}
       RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
+      RESOURCE_CONTROL_KEY: ${RESOURCE_CONTROL_KEY:-demo-resource-control-key-change-me}
+      RESOURCE_STATE_DB_PATH: /data/resource_state.sqlite3
       MONITOR_URL: http://monitor:8090
     volumes:
       - ./resource_service.py:/app/resource_service.py:ro
+      - ./resource_quarantine.py:/app/resource_quarantine.py:ro
+      - resource_state:/data
       - ./dynamic_approval.py:/app/dynamic_approval.py:ro
     networks:
       resource_net:
@@ -183,3 +189,5 @@ networks:
 
 volumes:
   monitor_data:
+
+  resource_state:
