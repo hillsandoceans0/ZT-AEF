@@ -69,20 +69,24 @@ class DurableSequence:
         self.path, self.source = str(path), source
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        db = self._connect()
+        try:
             db.execute("""CREATE TABLE IF NOT EXISTS source_sequences (
                 source TEXT PRIMARY KEY, value INTEGER NOT NULL CHECK(value >= 0))""")
+        finally:
+            db.close()
 
     def _connect(self):
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        db.execute("PRAGMA busy_timeout=10000")
-        if self.path != ":memory:":
-            db.execute("PRAGMA journal_mode=WAL")
-            db.execute("PRAGMA synchronous=FULL")
+        # Do not switch journal mode on each connection: concurrent constructors
+        # can contend on that PRAGMA before SQLite's busy handler is effective.
+        db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        db.execute("PRAGMA busy_timeout=30000")
+        db.execute("PRAGMA synchronous=FULL")
         return db
 
     def next(self):
-        with self._connect() as db:
+        db = self._connect()
+        try:
             db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT OR IGNORE INTO source_sequences(source,value) VALUES(?,0)",
                        (self.source,))
@@ -92,6 +96,11 @@ class DurableSequence:
                                (self.source,)).fetchone()[0]
             db.commit()
             return int(value)
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
 
 
 class TelemetryAttestationVerifier:
@@ -128,12 +137,10 @@ class TelemetryAttestationVerifier:
             """)
 
     def db(self):
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
         db.row_factory = sqlite3.Row
-        db.execute("PRAGMA busy_timeout=10000")
-        if self.path != ":memory:":
-            db.execute("PRAGMA journal_mode=WAL")
-            db.execute("PRAGMA synchronous=FULL")
+        db.execute("PRAGMA busy_timeout=30000")
+        db.execute("PRAGMA synchronous=FULL")
         return db
 
     def _new_challenge(self, db, source, operation_id, now):
