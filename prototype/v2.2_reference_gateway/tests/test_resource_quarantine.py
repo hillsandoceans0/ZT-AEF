@@ -1,7 +1,9 @@
 import os
 import tempfile
 import unittest
+import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "network_isolation"))
 from resource_quarantine import ResourceQuarantine, sign_quarantine_command
 
 KEY = b"monitor-resource-control-test-key"
