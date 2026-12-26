@@ -93,3 +93,16 @@ The monitor now sends a signed, one-way quarantine command to the protected reso
 The Docker integration suite now includes a quarantine probe. It submits invalidly signed evidence, requires the monitor to record a discrepancy and receive an actuator acknowledgement, then verifies that the resource itself rejects a subsequent write. This tests detection-to-enforcement rather than merely checking that an alert was emitted.
 
 The control channel currently uses a shared HMAC lab fixture and the resource's SQLite latch is single-node. It is not a production actuator or a cryptographic identity boundary. The probe demonstrates fail-closed containment for the tested resource endpoint, not atomic cancellation of already in-flight writes, coverage of every resource route, or resistance to host/privileged-container compromise. Production requires asymmetric monitor command signing, protected key custody, durable distributed resource state, explicit resource-wide scope mapping, operator recovery workflow, and adversarial race/route-coverage tests.
+
+
+## Asymmetric monitor-to-resource quarantine commands
+
+The one-way containment channel now uses Ed25519 rather than a shared HMAC secret:
+
+- The monitor receives the Ed25519 private signing key.
+- The protected resource receives only the corresponding public verification key.
+- The resource verifies the signature over the canonical command payload, including operation ID, reason, and issue time, before latching quarantine.
+- The gateway is provisioned with neither key. The resource cannot forge monitor commands, and the monitor's private key is not mounted into the resource container.
+- Tests reject modified payloads, invalid signatures, and commands signed by a different key; valid commands remain durable across resource restarts.
+
+The Docker Compose fixture is deterministic and publicly known, so it demonstrates asymmetric key separation only. It is not secure key custody. Production must place the private key in a managed signing service or HSM, distribute and rotate the public verification key through an authenticated configuration channel, define key identifiers and overlap/retirement rules, and test revocation and key-compromise recovery. The monitor and resource still share a Docker host and this does not establish protection against host or privileged-container compromise. Evidence intake and resource receipts still use HMAC lab keys; this change applies specifically to monitor-to-resource quarantine commands.
