@@ -8,11 +8,9 @@ services:
       MONITOR_URL: http://monitor:8090
       AGENT_TELEMETRY_PRIVATE_KEY: ${AGENT_TELEMETRY_PRIVATE_KEY:-AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=}
       TELEMETRY_SEQUENCE_DB: /sequence/agent.sqlite3
-      TELEMETRY_SEQUENCE_DB: /sequence/agent.sqlite3
     volumes:
       - ./compromised_agent_probe.py:/app/compromised_agent_probe.py:ro
       - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
-      - agent_sequence:/sequence
       - agent_sequence:/sequence
     networks: [agent_net]
     depends_on:
