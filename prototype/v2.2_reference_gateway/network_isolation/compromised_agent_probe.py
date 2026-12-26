@@ -7,11 +7,11 @@ the cross-source disagreement and acknowledge resource containment.
 import hashlib,json,os,time
 from urllib.error import HTTPError
 from urllib.request import Request,urlopen
-from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,DurableSequence
+from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,sequence_for_source
 
 MON=os.environ.get("MONITOR_URL","http://monitor:8090")
 GW=os.environ.get("GATEWAY_URL","http://gateway:8080/execute")
-KEY=load_private_key(os.environ["AGENT_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=DurableSequence(os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/agent.sqlite3"),"agent")
+KEY=load_private_key(os.environ["AGENT_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=sequence_for_source("agent",os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/agent.sqlite3"))
 BODY={"principal":"test-human-operator","agent":"agent-probe","action":"write",
  "resource":"records","audience":"demo-resource",
  "parameters":{"record":{"message":"dynamic approved write"}},

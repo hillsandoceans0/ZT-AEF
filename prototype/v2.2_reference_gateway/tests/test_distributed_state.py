@@ -1,0 +1,229 @@
+import base64
+import concurrent.futures
+import os
+import sys
+import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "network_isolation"))
+
+from distributed_state import (
+    PostgresHumanApprovalStore, PostgresIdentityRegistry, PostgresResourceQuarantine,
+    PostgresSequence, PostgresDurableMonitorStore, PostgresTelemetryAttestationVerifier,
+)
+from production_identity import IdentityBoundaryError
+from quarantine_signing import sign_quarantine_command
+from discrepancy_monitor import DiscrepancyMonitor, issue_evidence
+from telemetry_attestation import sign_challenge_request, sign_attested_event
+
+DSN = os.environ.get("ZT_AEF_TEST_DATABASE_URL")
+
+
+@unittest.skipUnless(DSN, "set ZT_AEF_TEST_DATABASE_URL to run PostgreSQL integration tests")
+class PostgresBackendsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import psycopg
+        cls.dsn = DSN
+        cls.registry = PostgresIdentityRegistry(DSN)
+        cls.approvals = PostgresHumanApprovalStore(DSN)
+        cls.resource_key = Ed25519PrivateKey.generate()
+        cls.resource_public = cls.resource_key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        cls.resource = PostgresResourceQuarantine(DSN, cls.resource_public)
+        cls.sequence = PostgresSequence(DSN, 'schema-init')
+        cls.monitor_keys = {"agent": b"a"*32, "pep": b"p"*32, "resource": b"r"*32}
+        cls.monitor = DiscrepancyMonitor(cls.monitor_keys)
+        cls.monitor_store = PostgresDurableMonitorStore(DSN, cls.monitor, 5)
+        cls.telemetry_key = Ed25519PrivateKey.generate()
+        cls.telemetry = PostgresTelemetryAttestationVerifier(
+            DSN, {"agent": cls.telemetry_key.public_key()},
+            max_age_seconds=30, challenge_ttl_seconds=30,
+            challenge_request_max_age_seconds=30, challenge_rate_limit=2,
+        )
+
+    def setUp(self):
+        import psycopg
+        with psycopg.connect(self.dsn) as db:
+            db.execute("TRUNCATE ztaef_human_approval_audit,ztaef_human_approvals CASCADE")
+            db.execute("TRUNCATE ztaef_identity_audit,ztaef_identity_key_history,ztaef_auth_token_uses,ztaef_enrollments CASCADE")
+            db.execute("TRUNCATE ztaef_resource_writes,ztaef_quarantine_latch CASCADE")
+            db.execute("INSERT INTO ztaef_quarantine_latch VALUES(1,FALSE,'','',0,'')")
+            db.execute("DELETE FROM ztaef_audit_heads")
+            db.execute("TRUNCATE ztaef_source_sequences CASCADE")
+            db.execute("TRUNCATE ztaef_monitor_evidence,ztaef_monitor_quarantine,ztaef_monitor_containment_outbox,ztaef_monitor_operations CASCADE")
+            db.execute("TRUNCATE ztaef_telemetry_challenges,ztaef_telemetry_sequences,ztaef_challenge_request_nonces,ztaef_challenge_rate CASCADE")
+
+    def test_identity_enrollment_rotation_revocation_and_token_replay(self):
+        public = b"i" * 32
+        self.registry.enroll(
+            issuer="https://idp.example", subject="sub-1", approver_id="alice",
+            role="BOARD", key_id="alice-v1", kms_key_id="alias/alice-v1",
+            public_key_b64=base64.b64encode(public).decode(),
+            valid_from=100, valid_until=1000, now=150,
+            authorized_by=["admin-a", "admin-b"],
+        )
+        self.assertEqual(self.registry.get_active("https://idp.example", "sub-1", now=151)["key_id"], "alice-v1")
+        self.registry.consume_auth_token(
+            issuer="https://idp.example", token_id="jti-1",
+            request_digest="a" * 64, now=151,
+        )
+        with self.assertRaisesRegex(IdentityBoundaryError, "TOKEN_REPLAYED"):
+            self.registry.consume_auth_token(
+                issuer="https://idp.example", token_id="jti-1",
+                request_digest="a" * 64, now=152,
+            )
+        rotated = b"r" * 32
+        self.registry.rotate_key(
+            issuer="https://idp.example", subject="sub-1",
+            key_id="alice-v2", kms_key_id="alias/alice-v2",
+            public_key_b64=base64.b64encode(rotated).decode(),
+            valid_from=200, valid_until=1200, now=200,
+        )
+        self.assertEqual(self.registry.get_active("https://idp.example", "sub-1", now=201)["key_id"], "alice-v2")
+        self.assertEqual(self.registry.key_history("https://idp.example", "sub-1")[0]["old_key_id"], "alice-v1")
+        self.registry.revoke(
+            issuer="https://idp.example", subject="sub-1",
+            actor="admin", reason="rotation test", now=202,
+        )
+        with self.assertRaisesRegex(IdentityBoundaryError, "REVOKED"):
+            self.registry.get_active("https://idp.example", "sub-1", now=203)
+        self.assertTrue(self.registry.verify_audit_chain())
+
+    def test_human_approvals_are_durable_immutable_and_one_use(self):
+        envelope = {
+            "approver_id": "alice", "request_digest": "b" * 64,
+            "expires_at": 300, "signature": "signature-v1",
+        }
+        self.approvals.add(envelope, now=150)
+        self.assertEqual(self.approvals.pending("b" * 64), [envelope])
+        with self.assertRaisesRegex(IdentityBoundaryError, "ALREADY_RECORDED"):
+            self.approvals.add({**envelope, "signature": "tampered"}, now=151)
+        self.approvals.consume("b" * 64, ["alice"], now=160)
+        self.assertEqual(self.approvals.pending("b" * 64), [])
+        replacement = {**envelope, "expires_at": 400, "signature": "signature-v2"}
+        self.approvals.add(replacement, now=161)
+        self.assertEqual(self.approvals.pending("b" * 64), [replacement])
+        self.assertTrue(self.approvals.verify_audit_chain())
+
+    def test_resource_effect_and_quarantine_share_postgres_lock(self):
+        body = {"value": 7}
+        self.assertEqual(self.resource.apply_write("op-1", "d" * 64, body, 200)["status"], "COMMITTED")
+        self.assertEqual(self.resource.apply_write("op-1", "d" * 64, body, 201)["status"], "REPLAY_REJECTED")
+        payload = {"operation_id": "op-alert", "reason": "DIGEST_MISMATCH", "issued_at": 202}
+        command = {"payload": payload,
+                   "signature": sign_quarantine_command(
+                       self.resource_key.private_bytes(
+                           serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+                           serialization.NoEncryption()), payload)}
+        state = self.resource.apply(command, now=203)
+        self.assertTrue(state["active"])
+        self.assertEqual(self.resource.apply_write("op-2", "e" * 64, body, 204)["status"], "QUARANTINED")
+
+
+    def test_source_sequence_is_persistent_and_concurrent_across_instances(self):
+        first = PostgresSequence(self.dsn, "agent")
+        self.assertEqual(first.next(), 1)
+        restarted = PostgresSequence(self.dsn, "agent")
+        self.assertEqual(restarted.next(), 2)
+        instances = [PostgresSequence(self.dsn, "pep") for _ in range(16)]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+            values = list(pool.map(lambda item: item.next(), instances))
+        self.assertEqual(sorted(values), list(range(1, 17)))
+
+
+    def test_monitor_correlates_three_sources_in_postgres(self):
+        digest = "1" * 64
+        events = [
+            issue_evidence(self.monitor_keys["agent"], source="agent", event_type="INTENT",
+                operation_id="monitor-op", request_digest=digest, outcome="PROPOSED", observed_at=100),
+            issue_evidence(self.monitor_keys["pep"], source="pep", event_type="AUTHORIZATION",
+                operation_id="monitor-op", request_digest=digest, outcome="ALLOW", observed_at=101),
+            issue_evidence(self.monitor_keys["resource"], source="resource", event_type="EFFECT",
+                operation_id="monitor-op", request_digest=digest, outcome="SUCCEEDED", observed_at=102),
+        ]
+        for event in events:
+            status = self.monitor_store.ingest(event, digest, now=102)
+        self.assertEqual(status["state"], "CONSISTENT")
+        self.assertFalse(status["quarantined"])
+
+    def test_monitor_timeout_and_containment_outbox_survive_store_restart(self):
+        digest = "2" * 64
+        event = issue_evidence(self.monitor_keys["agent"], source="agent", event_type="INTENT",
+            operation_id="missing-op", request_digest=digest, outcome="PROPOSED", observed_at=100)
+        self.monitor_store.ingest(event, digest, now=100)
+        self.assertEqual(self.monitor_store.sweep_timeouts(now=106), ["missing-op"])
+        status = self.monitor_store.status("missing-op")
+        self.assertEqual(status["reason"], "MISSING_PEP_AND_RESOURCE_EVIDENCE")
+        failed = self.monitor_store.record_containment_attempt("missing-op", "DELIVERY_FAILED", now=107)
+        self.assertEqual(failed["attempts"], 1)
+        applied = self.monitor_store.record_containment_attempt("missing-op", "APPLIED", now=108)
+        self.assertEqual(applied["attempts"], 2)
+        restarted = PostgresDurableMonitorStore(self.dsn, self.monitor, 5)
+        self.assertIsNotNone(restarted.containment_status("missing-op")["delivered_at"])
+
+    def test_postgres_challenge_authentication_and_replay_protection(self):
+        key = self.telemetry_key
+        request = sign_challenge_request(
+            key, source="agent", operation_id="attested-op",
+            issued_at=1000, request_nonce="agent-request-nonce-000001",
+        )
+        challenge = self.telemetry.issue_authenticated_challenge(request, now=1000)
+        event = sign_attested_event(
+            key, source="agent", operation_id="attested-op",
+            request_digest="3" * 64, sequence_number=1,
+            nonce=challenge["nonce"], observed_at=1000,
+        )
+        self.assertTrue(self.telemetry.verify_and_consume(event, now=1000)["accepted"])
+        with self.assertRaisesRegex(ValueError, "already consumed"):
+            self.telemetry.verify_and_consume(event, now=1000)
+        with self.assertRaisesRegex(ValueError, "request replayed"):
+            self.telemetry.issue_authenticated_challenge(request, now=1000)
+
+    def test_postgres_challenge_rate_limit_and_sequence_rollback(self):
+        key = self.telemetry_key
+        first = sign_challenge_request(
+            key, source="agent", operation_id="seq-op-1",
+            issued_at=1100, request_nonce="agent-request-nonce-000002",
+        )
+        challenge = self.telemetry.issue_authenticated_challenge(first, now=1100)
+        event = sign_attested_event(
+            key, source="agent", operation_id="seq-op-1", request_digest="4"*64,
+            sequence_number=2, nonce=challenge["nonce"], observed_at=1100,
+        )
+        self.telemetry.verify_and_consume(event, now=1100)
+        second = sign_challenge_request(
+            key, source="agent", operation_id="seq-op-2",
+            issued_at=1101, request_nonce="agent-request-nonce-000003",
+        )
+        challenge2 = self.telemetry.issue_authenticated_challenge(second, now=1101)
+        rollback = sign_attested_event(
+            key, source="agent", operation_id="seq-op-2", request_digest="5"*64,
+            sequence_number=1, nonce=challenge2["nonce"], observed_at=1101,
+        )
+        with self.assertRaisesRegex(ValueError, "sequence replay or rollback"):
+            self.telemetry.verify_and_consume(rollback, now=1101)
+        third = sign_challenge_request(
+            key, source="agent", operation_id="seq-op-3",
+            issued_at=1102, request_nonce="agent-request-nonce-000004",
+        )
+        with self.assertRaisesRegex(ValueError, "rate limit"):
+            self.telemetry.issue_authenticated_challenge(third, now=1102)
+
+    def test_concurrent_resource_instances_commit_exactly_once(self):
+        instances = [PostgresResourceQuarantine(self.dsn, self.resource_public) for _ in range(12)]
+        def write(instance):
+            return instance.apply_write("concurrent-op", "f" * 64, {"x": 1}, 300)["status"]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+            results = list(pool.map(write, instances))
+        self.assertEqual(results.count("COMMITTED"), 1)
+        self.assertEqual(results.count("REPLAY_REJECTED"), 11)
+
+
+if __name__ == "__main__":
+    unittest.main()

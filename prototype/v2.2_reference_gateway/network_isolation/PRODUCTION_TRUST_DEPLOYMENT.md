@@ -10,7 +10,7 @@ This optional Compose profile replaces the fixture approval authority with an OI
 4. Approval envelopes are stored durably and immutably while valid. A consumed or expired approval can be replaced only by a fresh human action; the replacement is recorded in the append-only hash-chained audit. The authority retrieves the exact digest's pending approvals, asks the identity service to re-verify every signature against active enrollment, derives board membership from the registry, enforces impact-tier quorum, and atomically consumes the approved set.
 5. The authority signs the short-lived resource capability using a separate KMS Ed25519 key. The resource verifies it with only the exported raw public key. The authority refuses startup if its KMS public key differs from the key configured at the resource.
 
-The identity service requires mutual TLS for every connection. Its internal endpoints additionally require a high-entropy bearer token. The authority's identity-service client certificate must chain to the configured CA; the server certificate must contain `identity_service` in its DNS SAN. Keep the CA, server private key, and authority client private key in a managed secret store, not in this repository.
+The identity service, gateway-to-authority connection, and gateway/monitor-to-resource connection require mutual TLS. Server certificates must contain `identity_service`, `production_approval_authority`, and `resource` respectively in their DNS SANs. The identity service validates the authority client certificate; the authority validates the gateway client certificate; the resource validates separate gateway and monitor client certificates. The production-trust Compose profile expects external PostgreSQL DSNs and uses `IDENTITY_DATABASE_URL` and `RESOURCE_DATABASE_URL` to connect the identity and resource roles. The optional local overlay adds a single-node PostgreSQL container for integration testing. Its internal endpoints additionally require a high-entropy bearer token. Use `identity-server.crt/key`, `authority-server.crt/key`, `authority-client.crt/key`, `gateway-client.crt/key`, `resource-server.crt/key`, `gateway-resource-client.crt/key`, and `monitor-resource-client.crt/key`, all issued by the configured internal CA. The authority's identity-service client certificate must chain to the CA; the gateway client certificate must also chain to the CA. Keep the CA, server private key, and authority client private key in a managed secret store, not in this repository.
 
 ## Required infrastructure and secrets
 
@@ -18,8 +18,8 @@ The identity service requires mutual TLS for every connection. Its internal endp
 - One enabled AWS KMS Ed25519 `SIGN_VERIFY` key per approver, plus a separate authority issuer key. Private key material must remain in KMS.
 - Distinct least-privilege IAM roles: the identity service needs `DescribeKey`, `GetPublicKey`, and `Sign` for enrolled approver keys; the authority needs those operations only for its issuer key. Restrict resources to exact key ARNs and signing algorithm `ED25519_SHA_512`.
 - A 32+ character random `IDENTITY_INTERNAL_TOKEN`, delivered through a secret manager.
-- An mTLS CA, identity-service server certificate/key, and authority client certificate/key.
-- Persistent storage for `identity_data`. The current implementation uses SQLite and is single-node; do not run multiple identity-service replicas against a shared SQLite file.
+- An mTLS CA, identity and approval-authority server certificates, authority and gateway client certificates, plus resource server and gateway/monitor resource-client certificates.
+- A PostgreSQL database with distinct least-privilege identity-service and resource-service roles. The profile's bundled PostgreSQL container is for local integration only; production should use managed HA PostgreSQL (for example, multi-AZ RDS) with TLS verification, synchronous commit policy, backups, PITR, and tested failover.
 
 Create AWS KMS keys with key spec `ECC_NIST_EDWARDS25519` and key usage `SIGN_VERIFY`. Export only the public key for the resource configuration:
 
@@ -38,6 +38,7 @@ Required environment variables for the Compose profile:
 - `ADMIN_OIDC_ISSUER`, `ADMIN_OIDC_AUDIENCE`, `ADMIN_OIDC_JWKS_URL`, `ADMIN_OIDC_ALLOWED_ACR`.
 - `ADMIN_OIDC_REQUIRED_AMR`, `ADMIN_OIDC_TOKEN_USE`, `IDENTITY_ADMIN_GROUP`.
 - `AWS_REGION`, `ISSUER_KMS_KEY_ID`, `RESOURCE_ISSUER_PUBLIC_KEY`, `IDENTITY_INTERNAL_TOKEN`, `ZT_AEF_TLS_DIR`.
+- `IDENTITY_DATABASE_URL`, `RESOURCE_DATABASE_URL`, `MONITOR_DATABASE_URL`, and `TELEMETRY_DATABASE_URL`, using separate least-privilege database roles and TLS verification for managed PostgreSQL.
 
 The verifier intentionally requires `acr` and `amr`; do not weaken these claims merely to make a provider pass. Confirm the exact claim semantics and phishing-resistant authenticator assurance with the selected IdP before deployment.
 
@@ -55,19 +56,37 @@ No approval UI is included yet. A production portal or trusted enterprise approv
 
 ## Launch
 
-After provisioning the OIDC clients, KMS keys, IAM roles, mTLS certificates, and environment variables:
+After provisioning the OIDC clients, KMS keys, IAM roles, mTLS certificates, external PostgreSQL, and environment variables, launch with the managed database DSNs (use `sslmode=verify-full` and the provider CA):
 
 ```bash
 docker compose -f compose.yaml -f compose.production-trust.yaml \
   --profile production-trust up -d monitor resource gateway
 ```
 
-The profile replaces the gateway's authority URL and the resource's issuer public key. The fixture approval harness is not used for this production-trust path. Submit an approval from an authenticated human client before attempting an operation.
+The profile replaces the gateway's authority URL and the resource's issuer public key and switches identity/approval/resource/counter state to PostgreSQL. It does not start a database; provide TLS-verified `IDENTITY_DATABASE_URL` and `RESOURCE_DATABASE_URL` values for separate restricted roles. The fixture approval harness is not used for this production-trust path. Submit an approval from an authenticated human client before attempting an operation.
 
 ## Explicit limitations
 
-- The active identity/approval services are now wired to OIDC and KMS, but the deployment still needs real IdP configuration, provisioned KMS keys/IAM roles, managed TLS material, a human approval portal, monitoring, backup/restore, and operational key-revocation procedures.
-- Identity and approval persistence is SQLite on one node. The next distributed-enforcement milestone must migrate these stores and replay/consumption transactions to PostgreSQL or another strongly consistent database before multi-replica deployment.
-- The authority-to-gateway hop is currently on the private Docker gateway-auth network; this profile does not yet enforce mTLS on that hop. Production deployment must add workload identity/mTLS there or place the gateway and authority behind a service mesh with authenticated identities.
+- The active identity/approval services are now wired to OIDC and KMS, and production-trust persistence uses PostgreSQL. Deployment still needs real IdP configuration, provisioned KMS keys/IAM roles, managed TLS material, a human approval portal, monitoring, backup/restore, tested HA/failover, and operational key-revocation procedures.
+- The production-trust profile now uses PostgreSQL transactions for identity enrollment/revocation/key rotation, approval persistence/one-use consumption, resource quarantine/write replay, and agent/PEP/resource sequence allocation. These transactions coordinate across service processes on one PostgreSQL primary. The core profile expects an external PostgreSQL DSN; an optional local Compose overlay provides a single-node PostgreSQL container for integration testing. Multi-replica production requires a managed HA PostgreSQL service and separate database roles. Monitor correlation, telemetry challenge consumption/rate limits, containment outbox, resource quarantine/write replay, identity/approval state, and source sequence counters all have PostgreSQL-backed implementations in the production profile. Multiple monitor/authority/resource processes can coordinate through one strongly consistent PostgreSQL primary; production HA/failover remains an infrastructure acceptance requirement.
+- The gateway-to-authority, gateway-to-resource, and monitor-to-resource hops use mTLS in the production profile. Agent/PEP/resource-to-monitor telemetry submissions are authenticated with per-source Ed25519 challenge signatures; those telemetry calls are still HTTP on private service networks. Production should add mTLS to the monitor listener and all telemetry clients as an additional transport boundary.
 - The resource's public verification key is configured out-of-band. Key rotation/overlap and emergency revocation need an operational control plane.
 - CI can test cryptographic and policy behavior with fake OIDC/KMS implementations, but cannot prove your real IdP claims, AWS IAM policies, KMS key configuration, TLS issuance, or production network controls. Those require an environment-specific acceptance test.
+
+
+### Local PostgreSQL integration profile
+
+For local CI-style integration only, provide a local password and DSNs that point to the Compose service, then add the local overlay/profile:
+
+```bash
+export POSTGRES_PASSWORD='<local-only-secret>'
+export IDENTITY_DATABASE_URL="postgresql://ztaef:${POSTGRES_PASSWORD}@postgres:5432/ztaef?sslmode=disable"
+export RESOURCE_DATABASE_URL="postgresql://ztaef:${POSTGRES_PASSWORD}@postgres:5432/ztaef?sslmode=disable"
+export MONITOR_DATABASE_URL="postgresql://ztaef:${POSTGRES_PASSWORD}@postgres:5432/ztaef?sslmode=disable"
+export TELEMETRY_DATABASE_URL="postgresql://ztaef:${POSTGRES_PASSWORD}@postgres:5432/ztaef?sslmode=disable"
+docker compose -f compose.yaml -f compose.production-trust.yaml \
+  -f compose.production-trust.local.yaml \
+  --profile production-trust --profile local-postgres up -d monitor resource gateway
+```
+
+Do not use `sslmode=disable` against a production database. For production, use separate database roles and TLS certificate verification. The local container is a single PostgreSQL instance and does not demonstrate HA or failover.

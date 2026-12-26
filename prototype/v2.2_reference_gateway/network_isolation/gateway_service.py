@@ -1,16 +1,25 @@
 """Gateway emits a separately signed, challenge-bound PEP authorization event."""
-import hashlib,json,os,threading,time
+import hashlib,json,os,ssl,threading,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
-from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,DurableSequence
+from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,sequence_for_source
 from monitor_dispatch_gate import MonitorDispatchDenied,assert_dispatchable_monitor_state
 RESOURCE=os.environ.get("RESOURCE_URL","http://resource:8081/write");AUTH=os.environ.get("AUTHORITY_URL","http://approval_authority:8091/authorize");MON=os.environ.get("MONITOR_URL","http://monitor:8090")
-KEY=load_private_key(os.environ["PEP_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=DurableSequence(os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/pep.sqlite3"),"pep");USED=set();LOCK=threading.Lock()
+KEY=load_private_key(os.environ["PEP_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=sequence_for_source("pep",os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/pep.sqlite3"));USED=set();LOCK=threading.Lock()
+AUTH_TLS=None
+if AUTH.startswith("https://"):
+ AUTH_TLS=ssl.create_default_context(cafile=os.environ["AUTHORITY_TLS_CA_FILE"])
+ AUTH_TLS.load_cert_chain(os.environ["AUTHORITY_TLS_CLIENT_CERT_FILE"],os.environ["AUTHORITY_TLS_CLIENT_KEY_FILE"])
+RESOURCE_TLS=None
+if RESOURCE.startswith("https://"):
+ RESOURCE_TLS=ssl.create_default_context(cafile=os.environ["RESOURCE_TLS_CA_FILE"])
+ RESOURCE_TLS.load_cert_chain(os.environ["RESOURCE_TLS_CLIENT_CERT_FILE"],os.environ["RESOURCE_TLS_CLIENT_KEY_FILE"])
 def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
 def post(url,obj,headers=None):
  req=Request(url,data=canon(obj),method="POST",headers={"Content-Type":"application/json",**(headers or {})})
- with urlopen(req,timeout=4) as r:return r.read()
+ context=AUTH_TLS if url==AUTH else (RESOURCE_TLS if url.startswith(RESOURCE) else None)
+ with urlopen(req,timeout=4,context=context) as r:return r.read()
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
   if self.path!="/execute":self.send_error(404);return

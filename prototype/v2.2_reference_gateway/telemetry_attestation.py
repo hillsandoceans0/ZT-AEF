@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import secrets
 import sqlite3
 import time
@@ -261,3 +262,11 @@ class TelemetryAttestationVerifier:
             db.commit()
         return {"accepted": True, **{k: payload[k] for k in
                 ("source", "operation_id", "request_digest", "sequence_number", "observed_at")}}
+
+
+def sequence_for_source(source, default_path):
+    """Select a durable local or shared PostgreSQL counter from deployment config."""
+    if os.environ.get("TELEMETRY_SEQUENCE_BACKEND", "sqlite").lower() == "postgres":
+        from distributed_state import PostgresSequence
+        return PostgresSequence(os.environ["TELEMETRY_DATABASE_URL"], source)
+    return DurableSequence(default_path, source)

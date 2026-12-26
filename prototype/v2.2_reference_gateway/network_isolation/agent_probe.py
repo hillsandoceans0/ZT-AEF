@@ -2,9 +2,9 @@
 import hashlib,json,os,socket,time
 from urllib.error import HTTPError
 from urllib.request import Request,urlopen
-from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,DurableSequence
+from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,sequence_for_source
 MON=os.environ.get("MONITOR_URL","http://monitor:8090");GW=os.environ.get("GATEWAY_URL","http://gateway:8080/execute")
-KEY=load_private_key(os.environ["AGENT_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=DurableSequence(os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/agent.sqlite3"),"agent")
+KEY=load_private_key(os.environ["AGENT_TELEMETRY_PRIVATE_KEY"]);SEQUENCE=sequence_for_source("agent",os.environ.get("TELEMETRY_SEQUENCE_DB","/sequence/agent.sqlite3"))
 BODY={"principal":"test-human-operator","agent":"agent-probe","action":"write","resource":"records","audience":"demo-resource","parameters":{"record":{"message":"dynamic approved write"}},"context":{"purpose":"integration-test"},"operation_id":"dynamic-op-001","nonce":"dynamic-nonce-001","issued_at":1900000000,"expires_at":2200000000,"policy_version":"policy-dynamic-1","impact_tier":"LOW"}
 def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
 def post(url,obj):

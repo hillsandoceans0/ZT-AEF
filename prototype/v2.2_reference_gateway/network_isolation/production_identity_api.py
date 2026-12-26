@@ -32,8 +32,14 @@ def oidc(prefix):
     )
     return OIDCVerifier(config)
 
-REGISTRY = DurableIdentityRegistry(os.environ.get("IDENTITY_DB_PATH", "/data/identity.sqlite3"))
-APPROVALS = DurableHumanApprovalStore(os.environ.get("APPROVAL_DB_PATH", "/data/approvals.sqlite3"))
+if os.environ.get("IDENTITY_STORAGE_BACKEND", "sqlite").lower() == "postgres":
+    from distributed_state import PostgresIdentityRegistry, PostgresHumanApprovalStore
+    database_url = os.environ["IDENTITY_DATABASE_URL"]
+    REGISTRY = PostgresIdentityRegistry(database_url)
+    APPROVALS = PostgresHumanApprovalStore(database_url)
+else:
+    REGISTRY = DurableIdentityRegistry(os.environ.get("IDENTITY_DB_PATH", "/data/identity.sqlite3"))
+    APPROVALS = DurableHumanApprovalStore(os.environ.get("APPROVAL_DB_PATH", "/data/approvals.sqlite3"))
 KMS = AwsKmsEd25519Provider.from_default_aws_credentials(os.environ.get("AWS_REGION"))
 SERVICE = ProductionIdentityService(
     oidc("HUMAN"), oidc("ADMIN"), REGISTRY, KMS, APPROVALS,

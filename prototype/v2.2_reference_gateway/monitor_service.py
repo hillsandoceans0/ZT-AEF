@@ -1,5 +1,5 @@
 """Live collector: Ed25519 challenge verification, durable correlation, containment."""
-import json,os,time
+import json,os,ssl,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import unquote
 from urllib.request import Request,urlopen
@@ -11,9 +11,18 @@ from telemetry_attestation import TelemetryAttestationVerifier,load_public_key
 A=os.environ["AGENT_EVIDENCE_KEY"].encode();P=os.environ["PEP_EVIDENCE_KEY"].encode();R=os.environ["RESOURCE_RECEIPT_KEY"].encode()
 PUB={"agent":load_public_key(os.environ["AGENT_TELEMETRY_PUBLIC_KEY"]),"pep":load_public_key(os.environ["PEP_TELEMETRY_PUBLIC_KEY"]),"resource":load_public_key(os.environ["RESOURCE_TELEMETRY_PUBLIC_KEY"])}
 QKEY=decode_key(os.environ["MONITOR_QUARANTINE_PRIVATE_KEY"]);QURL=os.environ.get("RESOURCE_QUARANTINE_URL","http://resource:8081/quarantine")
+RESOURCE_TLS=None
+if QURL.startswith("https://"):
+ RESOURCE_TLS=ssl.create_default_context(cafile=os.environ["RESOURCE_TLS_CA_FILE"])
+ RESOURCE_TLS.load_cert_chain(os.environ["RESOURCE_TLS_CLIENT_CERT_FILE"],os.environ["RESOURCE_TLS_CLIENT_KEY_FILE"])
 DB=os.environ.get("MONITOR_DB_PATH","/data/monitor.sqlite3");MON=DiscrepancyMonitor({"agent":A,"pep":P,"resource":R})
-STORE=DurableMonitorStore(DB,MON,int(os.environ.get("MONITOR_MISSING_TIMEOUT_SECONDS","10")))
-VERIFY=TelemetryAttestationVerifier(os.environ.get("TELEMETRY_DB_PATH","/data/telemetry.sqlite3"),PUB,max_age_seconds=int(os.environ.get("TELEMETRY_MAX_AGE_SECONDS","30")),challenge_ttl_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_TTL_SECONDS","30")),challenge_request_max_age_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS","30")),challenge_rate_limit=int(os.environ.get("TELEMETRY_CHALLENGE_RATE_LIMIT","60")),challenge_rate_window_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS","60")))
+if os.environ.get("MONITOR_STORAGE_BACKEND", "sqlite").lower() == "postgres":
+ from distributed_state import PostgresDurableMonitorStore, PostgresTelemetryAttestationVerifier
+ STORE=PostgresDurableMonitorStore(os.environ["MONITOR_DATABASE_URL"],MON,int(os.environ.get("MONITOR_MISSING_TIMEOUT_SECONDS","10")))
+ VERIFY=PostgresTelemetryAttestationVerifier(os.environ["TELEMETRY_DATABASE_URL"],PUB,max_age_seconds=int(os.environ.get("TELEMETRY_MAX_AGE_SECONDS","30")),challenge_ttl_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_TTL_SECONDS","30")),challenge_request_max_age_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS","30")),challenge_rate_limit=int(os.environ.get("TELEMETRY_CHALLENGE_RATE_LIMIT","60")),challenge_rate_window_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS","60")))
+else:
+ STORE=DurableMonitorStore(DB,MON,int(os.environ.get("MONITOR_MISSING_TIMEOUT_SECONDS","10")))
+ VERIFY=TelemetryAttestationVerifier(os.environ.get("TELEMETRY_DB_PATH","/data/telemetry.sqlite3"),PUB,max_age_seconds=int(os.environ.get("TELEMETRY_MAX_AGE_SECONDS","30")),challenge_ttl_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_TTL_SECONDS","30")),challenge_request_max_age_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS","30")),challenge_rate_limit=int(os.environ.get("TELEMETRY_CHALLENGE_RATE_LIMIT","60")),challenge_rate_window_seconds=int(os.environ.get("TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS","60")))
 def normalize(envelope,source,event,outcome):
  x=VERIFY.verify_and_consume(envelope)
  if x["source"]!=source:raise ValueError("attested source does not match endpoint")
@@ -23,7 +32,7 @@ def contain(st):
  p={"operation_id":st["operation_id"],"reason":st.get("reason","MONITOR_DISCREPANCY"),"issued_at":int(time.time())}
  req=Request(QURL,data=json.dumps({"payload":p,"signature":sign_quarantine_command(QKEY,p)},sort_keys=True).encode(),method="POST",headers={"Content-Type":"application/json"})
  try:
-  with urlopen(req,timeout=3) as r:x=json.loads(r.read())
+  with urlopen(req,timeout=3,context=RESOURCE_TLS) as r:x=json.loads(r.read())
   return "APPLIED" if x.get("state")=="QUARANTINED" and x.get("active") else "DELIVERY_UNCONFIRMED"
  except Exception:return "DELIVERY_FAILED"
 def record(st):

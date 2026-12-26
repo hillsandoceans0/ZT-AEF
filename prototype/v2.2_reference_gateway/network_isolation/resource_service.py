@@ -1,13 +1,18 @@
 """Protected resource independently authorizes writes and signs challenge-bound effect receipts."""
-import json,os,threading,time
+import json,os,ssl,threading,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.request import Request,urlopen
 from dynamic_approval import decode_key,verify_dynamic_resource_artifact
 from quarantine_signing import decode_key as decode_qkey
 from resource_quarantine import ResourceQuarantine
-from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,DurableSequence
+from telemetry_attestation import load_private_key,sign_attested_event,sign_challenge_request,sequence_for_source
 ISSUER=decode_key(os.environ["ISSUER_PUBLIC_KEY"]);KEY=load_private_key(os.environ["RESOURCE_TELEMETRY_PRIVATE_KEY"]);QKEY=decode_qkey(os.environ["RESOURCE_QUARANTINE_PUBLIC_KEY"]);MON=os.environ.get("MONITOR_URL","http://monitor:8090")
-Q=ResourceQuarantine(os.environ.get("RESOURCE_STATE_DB_PATH","/data/resource_state.sqlite3"),QKEY);SEQUENCE=DurableSequence(os.environ.get("TELEMETRY_SEQUENCE_DB","/data/resource_sequence.sqlite3"),"resource");LOCK=threading.Lock()
+if os.environ.get("RESOURCE_STORAGE_BACKEND", "sqlite").lower() == "postgres":
+ from distributed_state import PostgresResourceQuarantine
+ Q=PostgresResourceQuarantine(os.environ["RESOURCE_DATABASE_URL"],QKEY)
+else:
+ Q=ResourceQuarantine(os.environ.get("RESOURCE_STATE_DB_PATH","/data/resource_state.sqlite3"),QKEY)
+SEQUENCE=sequence_for_source("resource",os.environ.get("TELEMETRY_SEQUENCE_DB","/data/resource_sequence.sqlite3"));LOCK=threading.Lock()
 def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
 def post(url,obj):
  req=Request(url,data=canon(obj),method="POST",headers={"Content-Type":"application/json"})
@@ -43,4 +48,11 @@ class Handler(BaseHTTPRequestHandler):
  def respond(self,n,obj):
   b=json.dumps(obj,sort_keys=True).encode();self.send_response(n);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
  def log_message(self,*a):pass
-ThreadingHTTPServer(("0.0.0.0",8081),Handler).serve_forever()
+server=ThreadingHTTPServer(("0.0.0.0",8081),Handler)
+if os.environ.get("RESOURCE_TLS_REQUIRED","false").lower()=="true":
+ tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ tls.load_cert_chain(os.environ["RESOURCE_TLS_CERT_FILE"],os.environ["RESOURCE_TLS_KEY_FILE"])
+ tls.load_verify_locations(cafile=os.environ["RESOURCE_TLS_CA_FILE"])
+ tls.verify_mode=ssl.CERT_REQUIRED
+ server.socket=tls.wrap_socket(server.socket,server_side=True)
+server.serve_forever()
