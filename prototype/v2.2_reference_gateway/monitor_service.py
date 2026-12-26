@@ -1,13 +1,16 @@
-"""Live durable event collector for the v2.2 research monitor.
+"""Live durable event collector and one-way resource containment dispatcher.
 
-SQLite persistence and timeout detection are single-node prototype controls.
-Evidence HMAC keys remain deterministic lab fixtures, not production identity.
+SQLite state and the HMAC control channel are single-node research fixtures,
+not production identity, distributed consensus, or tamper-proof audit.
 """
+import hashlib
+import hmac
 import json
 import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
+from urllib.request import Request, urlopen
 
 from discrepancy_monitor import DiscrepancyMonitor, Evidence, resource_receipt_to_evidence
 from durable_monitor_store import DurableMonitorStore
@@ -15,6 +18,10 @@ from durable_monitor_store import DurableMonitorStore
 AGENT_KEY = os.environ["AGENT_EVIDENCE_KEY"].encode()
 PEP_KEY = os.environ["PEP_EVIDENCE_KEY"].encode()
 RESOURCE_RECEIPT_KEY = os.environ["RESOURCE_RECEIPT_KEY"].encode()
+RESOURCE_CONTROL_KEY = os.environ["RESOURCE_CONTROL_KEY"].encode()
+RESOURCE_QUARANTINE_URL = os.environ.get(
+    "RESOURCE_QUARANTINE_URL", "http://resource:8081/quarantine"
+)
 MONITOR = DiscrepancyMonitor({
     "agent": AGENT_KEY, "pep": PEP_KEY, "resource": RESOURCE_RECEIPT_KEY,
 })
@@ -41,6 +48,34 @@ def evidence_from_payload(data):
     return Evidence(**{k: data[k] for k in required})
 
 
+def dispatch_resource_quarantine(status):
+    if not status.get("quarantined"):
+        return "NOT_REQUIRED"
+    payload = {
+        "operation_id": status["operation_id"],
+        "reason": status.get("reason", "MONITOR_DISCREPANCY"),
+        "issued_at": int(time.time()),
+    }
+    signature = hmac.new(
+        RESOURCE_CONTROL_KEY,
+        json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                   ensure_ascii=False, allow_nan=False).encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    body = json.dumps({"payload": payload, "signature": signature},
+                      sort_keys=True).encode()
+    req = Request(RESOURCE_QUARANTINE_URL, data=body, method="POST",
+                  headers={"Content-Type": "application/json"})
+    try:
+        with urlopen(req, timeout=3) as response:
+            result = json.loads(response.read())
+        if result.get("state") != "QUARANTINED" or not result.get("active"):
+            return "DELIVERY_UNCONFIRMED"
+        return "APPLIED"
+    except Exception:
+        return "DELIVERY_FAILED"
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
@@ -63,9 +98,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_error(404)
                 return
-            result = STORE.ingest(event, expected_digest)
+            STORE.ingest(event, expected_digest)
             STORE.sweep_timeouts()
-            self.respond(200, STORE.status(event.operation_id))
+            status = STORE.status(event.operation_id)
+            status["containment"] = dispatch_resource_quarantine(status)
+            self.respond(200, status)
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             self.respond(400, {"error": str(exc)})
 
@@ -78,7 +115,9 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(400, {"error": "invalid operation id"})
             return
         STORE.sweep_timeouts()
-        self.respond(200, STORE.status(operation_id))
+        status = STORE.status(operation_id)
+        status["containment"] = dispatch_resource_quarantine(status)
+        self.respond(200, status)
 
     def respond(self, status, obj):
         body = json.dumps(obj, sort_keys=True).encode()
