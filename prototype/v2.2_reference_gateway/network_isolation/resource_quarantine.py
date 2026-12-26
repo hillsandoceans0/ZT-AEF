@@ -1,30 +1,21 @@
 """Persistent fail-closed resource quarantine latch for the v2.2 lab.
 
-The control HMAC is a lab fixture. The resource has no network/API to clear the
-latch; recovery requires out-of-band operator intervention.
+The resource receives only the monitor's Ed25519 public key. It cannot sign
+commands or clear the latch; recovery requires out-of-band operator action.
 """
-import hashlib
-import hmac
 import json
 import sqlite3
 from pathlib import Path
 
-
-def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False).encode("utf-8")
-
-
-def sign_quarantine_command(key: bytes, payload: dict) -> str:
-    return hmac.new(key, canonical(payload), hashlib.sha256).hexdigest()
+from quarantine_signing import verify_quarantine_command
 
 
 class ResourceQuarantine:
-    def __init__(self, path: str, control_key: bytes, max_command_age: int = 60):
-        if not control_key:
-            raise ValueError("resource control key is required")
+    def __init__(self, path: str, control_public_key: bytes, max_command_age: int = 60):
+        if len(control_public_key) != 32:
+            raise ValueError("resource quarantine Ed25519 public key is required")
         self.path = str(path)
-        self.control_key = control_key
+        self.control_public_key = control_public_key
         self.max_command_age = int(max_command_age)
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
@@ -72,13 +63,16 @@ class ResourceQuarantine:
                 or not isinstance(payload["issued_at"], int)
                 or isinstance(payload["issued_at"], bool)):
             raise ValueError("invalid quarantine command fields")
-        expected = sign_quarantine_command(self.control_key, payload)
-        if not hmac.compare_digest(expected, signature):
+        if not verify_quarantine_command(self.control_public_key, payload, signature):
             raise PermissionError("quarantine command signature invalid")
         issued_at = payload["issued_at"]
         if issued_at > now or now - issued_at > self.max_command_age:
             raise PermissionError("quarantine command expired or from the future")
-        command_digest = hashlib.sha256(canonical(payload)).hexdigest()
+        import hashlib
+        command_digest = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                       ensure_ascii=False, allow_nan=False).encode("utf-8")
+        ).hexdigest()
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("""
@@ -97,15 +91,22 @@ class ResourceQuarantine:
         """Atomically enforce quarantine, reject replay, and commit the lab resource effect."""
         if not operation_id or not request_digest:
             raise ValueError("operation id and request digest are required")
-        body_json = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        body_json = json.dumps(body, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=False, allow_nan=False)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            latch = db.execute("SELECT active, operation_id, reason FROM quarantine_latch WHERE singleton=1").fetchone()
+            latch = db.execute(
+                "SELECT active, operation_id, reason FROM quarantine_latch WHERE singleton=1"
+            ).fetchone()
             if latch is not None and latch["active"]:
                 db.rollback()
-                return {"status": "QUARANTINED", "reason": latch["reason"], "quarantine_operation_id": latch["operation_id"]}
+                return {"status": "QUARANTINED", "reason": latch["reason"],
+                        "quarantine_operation_id": latch["operation_id"]}
             try:
-                db.execute("INSERT INTO resource_writes(operation_id,request_digest,body_json,committed_at) VALUES(?,?,?,?)", (operation_id, request_digest, body_json, int(now)))
+                db.execute(
+                    "INSERT INTO resource_writes(operation_id,request_digest,body_json,committed_at) VALUES(?,?,?,?)",
+                    (operation_id, request_digest, body_json, int(now)),
+                )
             except sqlite3.IntegrityError:
                 db.rollback()
                 return {"status": "REPLAY_REJECTED"}
@@ -115,6 +116,7 @@ class ResourceQuarantine:
     def write_count(self) -> int:
         with self._connect() as db:
             return db.execute("SELECT COUNT(*) FROM resource_writes").fetchone()[0]
+
     def status(self):
         with self._connect() as db:
             row = db.execute(
