@@ -9,15 +9,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 
 from dynamic_approval import decode_key, verify_dynamic_resource_artifact
+from quarantine_signing import decode_key as decode_quarantine_key
 from resource_quarantine import ResourceQuarantine
 
 ISSUER_PUBLIC_KEY = decode_key(os.environ["ISSUER_PUBLIC_KEY"])
 RECEIPT_KEY = os.environ["RESOURCE_RECEIPT_KEY"].encode()
-CONTROL_KEY = os.environ["RESOURCE_CONTROL_KEY"].encode()
+QUARANTINE_PUBLIC_KEY = decode_quarantine_key(os.environ["RESOURCE_QUARANTINE_PUBLIC_KEY"])
 MONITOR_URL = os.environ.get("MONITOR_URL", "http://monitor:8090")
 QUARANTINE = ResourceQuarantine(
     os.environ.get("RESOURCE_STATE_DB_PATH", "/data/resource_state.sqlite3"),
-    CONTROL_KEY,
+    QUARANTINE_PUBLIC_KEY,
 )
 lock = threading.Lock()
 
