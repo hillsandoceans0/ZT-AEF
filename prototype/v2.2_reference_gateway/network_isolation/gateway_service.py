@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
 from telemetry_attestation import load_private_key,sign_attested_event
+from monitor_dispatch_gate import MonitorDispatchDenied,assert_dispatchable_monitor_state
 RESOURCE=os.environ.get("RESOURCE_URL","http://resource:8081/write");AUTH=os.environ.get("AUTHORITY_URL","http://approval_authority:8091/authorize");MON=os.environ.get("MONITOR_URL","http://monitor:8090")
 KEY=load_private_key(os.environ["PEP_TELEMETRY_PRIVATE_KEY"]);USED=set();LOCK=threading.Lock()
 def canon(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()
@@ -28,8 +29,11 @@ class Handler(BaseHTTPRequestHandler):
   try:
    ch=json.loads(post(MON+"/telemetry-challenge",{"source":"pep","operation_id":op}))
    att=sign_attested_event(KEY,source="pep",operation_id=op,request_digest=digest,sequence_number=time.monotonic_ns(),nonce=ch["nonce"],observed_at=int(time.time()))
-   post(MON+"/pep-authorization",{"attestation":att,"expected_digest":digest})
-  except Exception:self.send_error(503,"PEP attestation unavailable; not dispatched");return
+   monitor_status=json.loads(post(MON+"/pep-authorization",{"attestation":att,"expected_digest":digest}))
+   assert_dispatchable_monitor_state(monitor_status)
+  except MonitorDispatchDenied as e:
+   self.send_error(409,"monitor integrity gate denied dispatch: "+str(e));return
+  except Exception:self.send_error(503,"PEP attestation or monitor integrity check unavailable; not dispatched");return
   try:result=post(RESOURCE,body,{"X-Resource-Authorization":json.dumps(token,separators=(",",":"))});status=200
   except HTTPError as e:status,result=e.code,e.read()
   except Exception:self.send_error(502,"resource outcome unknown");return

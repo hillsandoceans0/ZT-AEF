@@ -146,3 +146,14 @@ The Docker path now consumes challenge-bound Ed25519 attestations from all three
 The agent probe requires the live three-source monitor state to become CONSISTENT. The resource signs its effect receipt only after the protected write is committed and reports UNKNOWN if receipt delivery fails. A fresh false agent report using its own compromised private key is still cryptographically valid, but the independent resource receipt reports the actual sink digest; a disagreement is expected to quarantine the operation. If both the resource process and its key are compromised, signatures alone cannot establish physical truth.
 
 The challenge database is durable on the monitor data volume. The default Compose keys are deterministic public test fixtures, not secrets. This integration does not provide hardware attestation, production key custody, human identity binding, host isolation, complete mediation of every possible resource side effect, or production readiness.
+
+
+## Live compromised-agent telemetry injection and pre-dispatch gate
+
+The PEP now treats monitor reconciliation as an authorization boundary, not an informational side channel. Before contacting the protected resource, the gateway requires a monitor response in the pre-dispatch state `WAITING_FOR_EVIDENCE`, with both agent intent and PEP authorization present, no duplicate source, and no quarantine. Any discrepancy, missing evidence, malformed state, or unavailable monitor fails closed and prevents the resource call.
+
+The isolated live Docker attack probe uses a separately approved operation. It signs a fresh false request digest with the agent fixture key, submits that intent, and then asks the gateway to execute the real approved request. The PEP signs the actual request digest. The monitor must record `EXPECTED_DIGEST_DISAGREEMENT`, the gateway must return HTTP 409 before contacting the resource, and the monitor must obtain an `APPLIED` quarantine acknowledgement. The probe also verifies that no resource receipt was emitted for the operation.
+
+The attack runs after the shared-resource happy path and autonomous quarantine probes because the resource quarantine latch is intentionally one-way and persists for the lifetime of the Compose test volume. The compromised-agent scenario uses a separate operation ID and a second fixture approval decision. The extra Compose overlay mounts the dispatch gate into the gateway without changing the ordinary topology.
+
+These tests demonstrate fail-closed dispatch for this specific signed false-agent / honest-PEP scenario. They do not protect against compromise of the gateway process itself, the monitor, the host, privileged containers, all source keys, or the resource process and its key together. The deterministic test keys remain public fixtures, and this remains a research prototype rather than production security assurance.

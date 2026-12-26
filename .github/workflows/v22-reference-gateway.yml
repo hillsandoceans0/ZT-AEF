@@ -43,6 +43,9 @@ jobs:
           # receipt arrives without matching agent/PEP evidence and must time out.
           docker compose run --rm gateway_attack_probe
           docker compose run --rm quarantine_probe
+          # Finally, isolate a fresh approved operation: the agent signs a false
+          # digest while the PEP sees the real request. The gateway must not dispatch.
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm compromised_agent_probe
       - name: Tear down network probe
         if: always()
         working-directory: prototype/v2.2_reference_gateway/network_isolation
