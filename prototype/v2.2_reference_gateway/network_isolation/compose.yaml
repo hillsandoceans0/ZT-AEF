@@ -6,9 +6,13 @@ services:
       AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-demo-agent-evidence-key-change-me}
       PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-demo-pep-evidence-key-change-me}
       RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-demo-resource-receipt-key-change-me}
+      MONITOR_DB_PATH: /data/monitor.sqlite3
+      MONITOR_MISSING_TIMEOUT_SECONDS: ${MONITOR_MISSING_TIMEOUT_SECONDS:-10}
     volumes:
       - ../monitor_service.py:/app/monitor_service.py:ro
       - ../discrepancy_monitor.py:/app/discrepancy_monitor.py:ro
+      - ../durable_monitor_store.py:/app/durable_monitor_store.py:ro
+      - monitor_data:/data
     networks: [agent_net,resource_net]
     read_only: true
     security_opt: [no-new-privileges:true]
