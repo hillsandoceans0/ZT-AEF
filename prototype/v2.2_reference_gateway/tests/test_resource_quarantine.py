@@ -94,6 +94,26 @@ class ResourceQuarantineTests(unittest.TestCase):
             "op-b", "d-b", {"n": 2}, NOW)["status"], "COMMITTED")
         self.assertEqual(self.quarantine.write_count(), 2)
 
+    def test_concurrent_resource_instances_accept_one_replay_winner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        instances = [ResourceQuarantine(self.path, PUBLIC) for _ in range(12)]
+        barrier = Barrier(len(instances))
+
+        def attempt(instance):
+            barrier.wait()
+            return instance.apply_write(
+                "one-shared-operation", "one-digest", {"value": "same"}, NOW
+            )["status"]
+
+        with ThreadPoolExecutor(max_workers=len(instances)) as pool:
+            outcomes = list(pool.map(attempt, instances))
+
+        self.assertEqual(outcomes.count("COMMITTED"), 1)
+        self.assertEqual(outcomes.count("REPLAY_REJECTED"), len(instances) - 1)
+        self.assertEqual(self.quarantine.write_count(), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
