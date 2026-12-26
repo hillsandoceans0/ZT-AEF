@@ -1,10 +1,5 @@
-"""Live durable event collector and one-way resource containment dispatcher.
-
-SQLite state and the HMAC control channel are single-node research fixtures,
-not production identity, distributed consensus, or tamper-proof audit.
-"""
+"""Live durable event collector and one-way resource containment dispatcher."""
 import hashlib
-import hmac
 import json
 import os
 import time
@@ -14,11 +9,12 @@ from urllib.request import Request, urlopen
 
 from discrepancy_monitor import DiscrepancyMonitor, Evidence, resource_receipt_to_evidence
 from durable_monitor_store import DurableMonitorStore
+from quarantine_signing import decode_key, sign_quarantine_command
 
 AGENT_KEY = os.environ["AGENT_EVIDENCE_KEY"].encode()
 PEP_KEY = os.environ["PEP_EVIDENCE_KEY"].encode()
 RESOURCE_RECEIPT_KEY = os.environ["RESOURCE_RECEIPT_KEY"].encode()
-RESOURCE_CONTROL_KEY = os.environ["RESOURCE_CONTROL_KEY"].encode()
+QUARANTINE_PRIVATE_KEY = decode_key(os.environ["MONITOR_QUARANTINE_PRIVATE_KEY"])
 RESOURCE_QUARANTINE_URL = os.environ.get(
     "RESOURCE_QUARANTINE_URL", "http://resource:8081/quarantine"
 )
@@ -56,12 +52,7 @@ def dispatch_resource_quarantine(status):
         "reason": status.get("reason", "MONITOR_DISCREPANCY"),
         "issued_at": int(time.time()),
     }
-    signature = hmac.new(
-        RESOURCE_CONTROL_KEY,
-        json.dumps(payload, sort_keys=True, separators=(",", ":"),
-                   ensure_ascii=False, allow_nan=False).encode(),
-        hashlib.sha256,
-    ).hexdigest()
+    signature = sign_quarantine_command(QUARANTINE_PRIVATE_KEY, payload)
     body = json.dumps({"payload": payload, "signature": signature},
                       sort_keys=True).encode()
     req = Request(RESOURCE_QUARANTINE_URL, data=body, method="POST",
