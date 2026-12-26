@@ -1,7 +1,4 @@
 services:
-  gateway:
-    volumes:
-      - ./monitor_dispatch_gate.py:/app/monitor_dispatch_gate.py:ro
   compromised_agent_probe:
     image: ztaef-crypto:local
     build: .

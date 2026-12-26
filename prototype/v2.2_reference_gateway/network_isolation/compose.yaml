@@ -148,6 +148,7 @@ services:
     volumes:
       - ./gateway_service.py:/app/gateway_service.py:ro
       - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
+      - ./monitor_dispatch_gate.py:/app/monitor_dispatch_gate.py:ro
     networks: [agent_net,resource_net,gateway_auth_net]
     depends_on:
       resource: {condition: service_healthy}
