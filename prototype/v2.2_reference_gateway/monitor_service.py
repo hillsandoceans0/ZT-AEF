@@ -1,5 +1,4 @@
 """Live durable event collector and one-way resource containment dispatcher."""
-import hashlib
 import json
 import os
 import time
@@ -10,6 +9,7 @@ from urllib.request import Request, urlopen
 from discrepancy_monitor import DiscrepancyMonitor, Evidence, resource_receipt_to_evidence
 from durable_monitor_store import DurableMonitorStore
 from quarantine_signing import decode_key, sign_quarantine_command
+from monitor_sweeper import TimeoutSweeper
 
 AGENT_KEY = os.environ["AGENT_EVIDENCE_KEY"].encode()
 PEP_KEY = os.environ["PEP_EVIDENCE_KEY"].encode()
@@ -65,6 +65,11 @@ def dispatch_resource_quarantine(status):
         return "APPLIED"
     except Exception:
         return "DELIVERY_FAILED"
+
+
+def dispatch_swept_finding(status):
+    """Contain a timeout finding even when no client makes another request."""
+    return dispatch_resource_quarantine(status)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -123,4 +128,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    sweeper = TimeoutSweeper(
+        STORE, dispatch_swept_finding,
+        interval_seconds=float(os.environ.get("MONITOR_SWEEP_INTERVAL_SECONDS", "1")),
+    )
+    sweeper.start()
     ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()
