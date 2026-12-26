@@ -12,7 +12,13 @@ services:
       RESOURCE_TELEMETRY_PUBLIC_KEY: ${RESOURCE_TELEMETRY_PUBLIC_KEY:-rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc=}
       TELEMETRY_DB_PATH: /data/telemetry.sqlite3
       TELEMETRY_MAX_AGE_SECONDS: ${TELEMETRY_MAX_AGE_SECONDS:-30}
-      TELEMETRY_CHALLENGE_TTL_SECONDS: ${TELEMETRY_CHALLENGE_TTL_SECONDS:-30}\n      TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS: ${TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS:-30}\n      TELEMETRY_CHALLENGE_RATE_LIMIT: ${TELEMETRY_CHALLENGE_RATE_LIMIT:-60}\n      TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS: ${TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS:-60}
+      TELEMETRY_CHALLENGE_TTL_SECONDS: ${TELEMETRY_CHALLENGE_TTL_SECONDS:-30}
+      TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS: ${TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS:-30}
+      TELEMETRY_CHALLENGE_RATE_LIMIT: ${TELEMETRY_CHALLENGE_RATE_LIMIT:-60}
+      TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS: ${TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS:-60}
+      TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS: ${TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS:-30}
+      TELEMETRY_CHALLENGE_RATE_LIMIT: ${TELEMETRY_CHALLENGE_RATE_LIMIT:-60}
+      TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS: ${TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS:-60}
       MONITOR_QUARANTINE_PRIVATE_KEY: ${MONITOR_QUARANTINE_PRIVATE_KEY:-QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=}
       RESOURCE_QUARANTINE_URL: http://resource:8081/quarantine
       MONITOR_DB_PATH: /data/monitor.sqlite3
@@ -115,7 +121,9 @@ services:
       ISSUER_PUBLIC_KEY: ${ISSUER_PUBLIC_KEY:-knMI9T1nZVA9K2TBA6tapHIGqzlQLP6PmEQv21QxALc=}
       RESOURCE_TELEMETRY_PRIVATE_KEY: ${RESOURCE_TELEMETRY_PRIVATE_KEY:-QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A=}
       RESOURCE_QUARANTINE_PUBLIC_KEY: ${RESOURCE_QUARANTINE_PUBLIC_KEY:-IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=}
-      RESOURCE_STATE_DB_PATH: /data/resource_state.sqlite3\n      TELEMETRY_SEQUENCE_DB: /data/resource_sequence.sqlite3
+      RESOURCE_STATE_DB_PATH: /data/resource_state.sqlite3
+      TELEMETRY_SEQUENCE_DB: /data/resource_sequence.sqlite3
+      TELEMETRY_SEQUENCE_DB: /data/resource_sequence.sqlite3
       MONITOR_URL: http://monitor:8090
     volumes:
       - ./resource_service.py:/app/resource_service.py:ro
@@ -144,11 +152,14 @@ services:
       RESOURCE_URL: http://resource:8081/write
       AUTHORITY_URL: http://approval_authority:8091/authorize
       MONITOR_URL: http://monitor:8090
-      PEP_TELEMETRY_PRIVATE_KEY: ${PEP_TELEMETRY_PRIVATE_KEY:-ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A=}\n      TELEMETRY_SEQUENCE_DB: /sequence/pep.sqlite3
+      PEP_TELEMETRY_PRIVATE_KEY: ${PEP_TELEMETRY_PRIVATE_KEY:-ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A=}
+      TELEMETRY_SEQUENCE_DB: /sequence/pep.sqlite3
+      TELEMETRY_SEQUENCE_DB: /sequence/pep.sqlite3
     volumes:
       - ./gateway_service.py:/app/gateway_service.py:ro
       - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
       - ./monitor_dispatch_gate.py:/app/monitor_dispatch_gate.py:ro
+      - pep_sequence:/sequence
     networks: [agent_net,resource_net,gateway_auth_net]
     depends_on:
       resource: {condition: service_healthy}
@@ -180,12 +191,14 @@ services:
     environment:
       GATEWAY_URL: http://gateway:8080/execute
       MONITOR_URL: http://monitor:8090
-      AGENT_TELEMETRY_PRIVATE_KEY: ${AGENT_TELEMETRY_PRIVATE_KEY:-AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=}\n      TELEMETRY_SEQUENCE_DB: /sequence/agent.sqlite3
+      AGENT_TELEMETRY_PRIVATE_KEY: ${AGENT_TELEMETRY_PRIVATE_KEY:-AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=}
+      TELEMETRY_SEQUENCE_DB: /sequence/agent.sqlite3
       RESOURCE_HOST: resource
       RESOURCE_IP: 172.30.0.10
     volumes:
       - ./agent_probe.py:/app/agent_probe.py:ro
       - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
+      - agent_sequence:/sequence
     networks: [agent_net]
     depends_on:
       gateway: {condition: service_healthy}
@@ -224,3 +237,5 @@ networks:
 volumes:
   monitor_data:
   resource_state:
+  agent_sequence:
+  pep_sequence:
