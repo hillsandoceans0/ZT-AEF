@@ -1,0 +1,88 @@
+import os
+import tempfile
+import unittest
+
+from discrepancy_monitor import DiscrepancyMonitor, digest, issue_evidence
+from durable_monitor_store import DurableMonitorStore
+
+KEYS = {"agent": b"agent-test-key", "pep": b"pep-test-key",
+        "resource": b"resource-test-key"}
+NOW = 1_800_000_000
+REQUEST_DIGEST = digest({"action": "write", "resource": "db-1"})
+
+
+def evidence(source, operation="op-durable", observed_at=NOW):
+    event_type, outcome = DiscrepancyMonitor.REQUIRED[source]
+    return issue_evidence(
+        KEYS[source], source=source, event_type=event_type,
+        operation_id=operation, request_digest=REQUEST_DIGEST,
+        outcome=outcome, observed_at=observed_at,
+    )
+
+
+class DurableMonitorStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.temp.name, "monitor.sqlite3")
+        self.monitor = DiscrepancyMonitor(KEYS, max_age_seconds=30)
+        self.store = DurableMonitorStore(self.path, self.monitor, missing_timeout_seconds=5)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_partial_operation_survives_store_restart(self):
+        self.store.ingest(evidence("agent"), REQUEST_DIGEST, now=NOW)
+        restarted = DurableMonitorStore(
+            self.path, DiscrepancyMonitor(KEYS, max_age_seconds=30), 5
+        )
+        status = restarted.status("op-durable")
+        self.assertEqual(status["state"], "WAITING_FOR_EVIDENCE")
+        self.assertEqual(status["received_sources"], ["agent"])
+
+    def test_missing_event_timeout_persists_quarantine(self):
+        self.store.ingest(evidence("agent"), REQUEST_DIGEST, now=NOW)
+        expired = self.store.sweep_timeouts(now=NOW + 5)
+        self.assertEqual(expired, ["op-durable"])
+        status = self.store.status("op-durable")
+        self.assertEqual(status["state"], "DISCREPANCY")
+        self.assertEqual(status["reason"], "MISSING_PEP_AND_RESOURCE_EVIDENCE")
+        self.assertTrue(status["quarantined"])
+
+    def test_all_three_sources_reconcile(self):
+        for source in ("agent", "pep", "resource"):
+            status = self.store.ingest(evidence(source), REQUEST_DIGEST, now=NOW)
+        self.assertEqual(status["state"], "CONSISTENT")
+        self.assertFalse(status["quarantined"])
+
+    def test_duplicate_source_quarantines_immediately(self):
+        event = evidence("agent")
+        self.store.ingest(event, REQUEST_DIGEST, now=NOW)
+        status = self.store.ingest(event, REQUEST_DIGEST, now=NOW)
+        self.assertEqual(status["state"], "DISCREPANCY")
+        self.assertEqual(status["reason"], "DUPLICATE_SOURCE_EVIDENCE")
+        self.assertTrue(status["quarantined"])
+
+    def test_invalid_signature_quarantines_immediately(self):
+        from dataclasses import replace
+        bad = replace(evidence("agent"), signature="0" * 64)
+        status = self.store.ingest(bad, REQUEST_DIGEST, now=NOW)
+        self.assertEqual(status["reason"], "UNTRUSTED_OR_TAMPERED_EVIDENCE")
+        self.assertTrue(status["quarantined"])
+
+    def test_conflicting_expected_digest_quarantines(self):
+        self.store.ingest(evidence("agent"), REQUEST_DIGEST, now=NOW)
+        status = self.store.ingest(evidence("pep"), "f" * 64, now=NOW)
+        self.assertEqual(status["reason"], "EXPECTED_DIGEST_DISAGREEMENT")
+        self.assertTrue(status["quarantined"])
+
+    def test_expired_operation_is_not_overwritten_by_late_event(self):
+        self.store.ingest(evidence("agent"), REQUEST_DIGEST, now=NOW)
+        self.store.sweep_timeouts(now=NOW + 5)
+        status = self.store.ingest(evidence("pep", observed_at=NOW + 5),
+                                   REQUEST_DIGEST, now=NOW + 5)
+        self.assertEqual(status["state"], "DISCREPANCY")
+        self.assertTrue(status["quarantined"])
+
+
+if __name__ == "__main__":
+    unittest.main()
