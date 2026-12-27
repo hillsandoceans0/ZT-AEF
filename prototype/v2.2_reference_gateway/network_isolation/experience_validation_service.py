@@ -55,6 +55,10 @@ def signed_experience(body: dict, *, now: int) -> dict:
     for field in ("request_digest", "evidence_digest"):
         if not isinstance(body[field], str) or not re.fullmatch(r"[0-9a-f]{64}", body[field]):
             raise ValueError("EXPERIENCE_DIGEST_INVALID")
+    evidence_body = {key: body[key] for key in required if key != "evidence_digest"}
+    expected_evidence_digest = hashlib.sha256(canonical(evidence_body)).hexdigest()
+    if not __import__("hmac").compare_digest(body["evidence_digest"], expected_evidence_digest):
+        raise ValueError("EXPERIENCE_EVIDENCE_DIGEST_MISMATCH")
     for field in ("operation_id",):
         if not isinstance(body[field], str) or not body[field]:
             raise ValueError("EXPERIENCE_OPERATION_ID_INVALID")
