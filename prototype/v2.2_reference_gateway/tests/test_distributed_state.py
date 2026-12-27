@@ -23,6 +23,9 @@ from discrepancy_monitor import DiscrepancyMonitor, issue_evidence
 from telemetry_attestation import sign_challenge_request, sign_attested_event
 from postgres_self_model_store import (ExperienceValidationError, ExperienceVerifier, PostgresSelfModelStore, SelfModelConflict, SelfModelStoreError)
 from production_identity import canonical
+from runtime_integrity_evidence import (
+    PostgresRuntimeIntegrityReplayGuard, RuntimeIntegrityEvidenceError,
+)
 
 DSN = os.environ.get("ZT_AEF_TEST_DATABASE_URL")
 
@@ -68,6 +71,7 @@ class PostgresBackendsTests(unittest.TestCase):
             db.execute("TRUNCATE ztaef_monitor_evidence,ztaef_monitor_quarantine,ztaef_monitor_containment_outbox,ztaef_monitor_experience_outbox,ztaef_monitor_operations CASCADE")
             db.execute("TRUNCATE ztaef_telemetry_challenges,ztaef_telemetry_sequences,ztaef_challenge_request_nonces,ztaef_challenge_rate CASCADE")
             db.execute("TRUNCATE ztaef_runtime_challenges,ztaef_runtime_sequences CASCADE")
+            db.execute("TRUNCATE ztaef_runtime_integrity_events,ztaef_runtime_integrity_highwater CASCADE")
             db.execute("TRUNCATE ztaef_agent_experience,ztaef_self_model_history,ztaef_self_model_current,ztaef_self_model_audit CASCADE")
 
     def test_identity_enrollment_rotation_revocation_and_token_replay(self):
@@ -244,6 +248,44 @@ class PostgresBackendsTests(unittest.TestCase):
         next_challenge = self.runtime_store.issue_challenge("agent", "runtime-op-2", 502)
         with self.assertRaisesRegex(Exception, "SEQUENCE_REPLAY_OR_ROLLBACK"):
             self.runtime_store.consume_challenge("agent", "runtime-op-2", next_challenge["nonce"], 1, 503)
+
+    def test_postgres_runtime_integrity_replay_guard_persists_and_rejects_rollback(self):
+        guard = PostgresRuntimeIntegrityReplayGuard(self.dsn)
+        args = dict(verifier_id="attestor-1", agent_id="agent-1",
+                    event_id="event-1", sequence_number=7,
+                    evidence_digest="a" * 64, now=600)
+        guard.consume(**args)
+        restarted = PostgresRuntimeIntegrityReplayGuard(self.dsn)
+        with self.assertRaisesRegex(RuntimeIntegrityEvidenceError, "REPLAY_OR_SEQUENCE_ROLLBACK"):
+            restarted.consume(**args)
+        lower = {**args, "event_id": "event-0", "sequence_number": 6}
+        with self.assertRaisesRegex(RuntimeIntegrityEvidenceError, "REPLAY_OR_SEQUENCE_ROLLBACK"):
+            restarted.consume(**lower)
+        higher = {**args, "event_id": "event-8", "sequence_number": 8}
+        restarted.consume(**higher)
+
+    def test_postgres_runtime_integrity_replay_guard_is_atomic_across_workers(self):
+        guards = [PostgresRuntimeIntegrityReplayGuard(self.dsn) for _ in range(12)]
+        def consume(index):
+            return guards[index].consume(
+                verifier_id="attestor-concurrent", agent_id="agent-concurrent",
+                event_id=f"concurrent-event-{index}", sequence_number=1,
+                evidence_digest=f"{index:064x}", now=700,
+            )
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+            results = list(pool.map(lambda i: self._capture_replay_result(consume, i), range(12)))
+        self.assertEqual(results.count("accepted"), 1)
+        self.assertEqual(results.count("rejected"), 11)
+
+    @staticmethod
+    def _capture_replay_result(callback, index):
+        try:
+            callback(index)
+            return "accepted"
+        except RuntimeIntegrityEvidenceError as exc:
+            if "REPLAY_OR_SEQUENCE_ROLLBACK" not in str(exc):
+                raise
+            return "rejected"
 
     def test_concurrent_resource_instances_commit_exactly_once(self):
         instances = [PostgresResourceQuarantine(self.dsn, self.resource_public) for _ in range(12)]
