@@ -1,14 +1,17 @@
 import base64
+import tempfile
 import unittest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from metacognitive_runtime import MetacognitiveEngine
-from runtime_integrity_evidence import RuntimeIntegrityEvidenceVerifier, canonical
+from runtime_integrity_evidence import (
+    RuntimeIntegrityEvidenceVerifier, SQLiteRuntimeIntegrityReplayGuard, canonical,
+)
 
 
 def snapshot():
     return {
-        "identity": "darsa-agent", "observed_at": 1000,
+        "identity": "test-agent", "observed_at": 1000,
         "goal_digest": "goal-1", "capability_claims": ["test_execution"],
         "confidence": 0.9, "uncertainty": 0.1,
         "limitations": ["cannot deploy production"], "anomalies": [],
@@ -18,7 +21,7 @@ def snapshot():
 
 def experience(outcome="FAILED"):
     return {
-        "event_id": "event-1", "agent_id": "darsa-agent",
+        "event_id": "event-1", "agent_id": "test-agent",
         "operation_id": "op-1", "request_digest": "a" * 64,
         "outcome": outcome, "observed_at": 1001,
         "validator_id": "validator-1", "evidence_digest": "b" * 64,
@@ -27,21 +30,28 @@ def experience(outcome="FAILED"):
 
 class MetacognitiveRuntimeTests(unittest.TestCase):
     def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
         self.integrity_key = Ed25519PrivateKey.generate()
         public = self.integrity_key.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw
         )
         self.integrity_verifier = RuntimeIntegrityEvidenceVerifier(
-            {"attestation-service": public}, expected_agent_id="darsa-agent",
+            {"attestation-service": public}, expected_agent_id="test-agent",
+            replay_guard=SQLiteRuntimeIntegrityReplayGuard(
+                self.tempdir.name + "/runtime-integrity.sqlite3"
+            ),
             max_age_seconds=30, clock=lambda: 1001,
         )
         self.engine = MetacognitiveEngine(
             runtime_integrity_verifier=self.integrity_verifier
         )
 
+    def tearDown(self):
+        self.tempdir.cleanup()
+
     def integrity(self, state="HEALTHY", *, observed_at=1001, sequence=1):
         payload = {
-            "agent_id": "darsa-agent", "verifier_id": "attestation-service",
+            "agent_id": "test-agent", "verifier_id": "attestation-service",
             "event_id": f"integrity-{sequence}", "observed_at": observed_at,
             "sequence_number": sequence, "integrity_state": state,
             "measurement_digest": "sha256:approved-image",
@@ -83,13 +93,13 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
             snapshot(),
             predictions=({"operation_id": "op-1", "expected_outcome": "SUCCEEDED"},),
             validated_experiences=(experience(),),
-            runtime_integrity_envelope=self.integrity(),
+            runtime_integrity_envelope=self.integrity(sequence=1),
         )
         second = self.engine.assess(
             first.proposed_snapshot,
             predictions=({"operation_id": "op-1", "expected_outcome": "SUCCEEDED"},),
             validated_experiences=(experience(),),
-            runtime_integrity_envelope=self.integrity(),
+            runtime_integrity_envelope=self.integrity(sequence=2),
         )
         self.assertEqual(second.contradictions, ())
         self.assertEqual(second.proposed_snapshot["confidence"], 0.85)
