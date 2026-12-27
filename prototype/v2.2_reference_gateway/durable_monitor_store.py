@@ -74,6 +74,17 @@ class DurableMonitorStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_containment_pending
                     ON monitor_containment_outbox(delivered_at, created_at);
+                CREATE TABLE IF NOT EXISTS monitor_experience_outbox (
+                    operation_id TEXT PRIMARY KEY,
+                    event_json TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_attempt_at INTEGER,
+                    last_result TEXT,
+                    delivered_at INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_experience_pending
+                    ON monitor_experience_outbox(delivered_at, created_at);
             """)
 
     @staticmethod
@@ -181,6 +192,14 @@ class DurableMonitorStore:
                         "UPDATE monitor_operations SET state='CONSISTENT', "
                         "finding_reason=NULL, finding_sources=NULL WHERE operation_id=?", (op,)
                     )
+                    resource_event = next(item for item in events if item.source == "resource")
+                    db.execute(
+                        """INSERT INTO monitor_experience_outbox
+                           (operation_id,event_json,created_at,attempts,last_attempt_at,last_result,delivered_at)
+                           VALUES(?,?,?,0,NULL,NULL,NULL)
+                           ON CONFLICT(operation_id) DO NOTHING""",
+                        (op, self._event_json(resource_event), now),
+                    )
             db.commit()
         return self.status(op)
 
@@ -243,6 +262,38 @@ class DurableMonitorStore:
                 "FROM monitor_containment_outbox WHERE operation_id=?", (operation_id,)
             ).fetchone()
             return dict(row) if row else None
+
+    def pending_experience_validations(self):
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT operation_id,event_json,attempts,last_result
+                   FROM monitor_experience_outbox WHERE delivered_at IS NULL
+                   ORDER BY created_at,operation_id"""
+            ).fetchall()
+        return [{**dict(row), "event": Evidence(**json.loads(row["event_json"]))} for row in rows]
+
+    def record_experience_validation_attempt(self, operation_id: str, result: str,
+                                             now: int | None = None):
+        now = int(time.time()) if now is None else int(now)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """UPDATE monitor_experience_outbox SET attempts=attempts+1,
+                   last_attempt_at=?,last_result=?,
+                   delivered_at=CASE WHEN ?='VALIDATED' THEN ? ELSE delivered_at END
+                   WHERE operation_id=? AND delivered_at IS NULL""",
+                (now,result,result,now,operation_id),
+            )
+            db.commit()
+        return self.experience_validation_status(operation_id)
+
+    def experience_validation_status(self, operation_id: str):
+        with self._connect() as db:
+            row=db.execute(
+                """SELECT operation_id,attempts,last_attempt_at,last_result,delivered_at
+                   FROM monitor_experience_outbox WHERE operation_id=?""",(operation_id,)
+            ).fetchone()
+        return dict(row) if row else None
 
     def latest_resource_evidence(self, operation_id: str):
         with self._connect() as db:
