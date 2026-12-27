@@ -119,21 +119,22 @@ class RuntimeAttestationTests(unittest.TestCase):
         signer = KmsRuntimeIntegrityDecisionSigner(
             FakeKms(), "alias/runtime-integrity", "independent-attestor"
         )
-        envelope = signer.sign_verified_decision(accepted, agent_id="darsa-agent")
+        envelope = signer.sign_verified_decision(accepted, agent_id="test-agent")
         public = signing_key.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw
         )
-        evidence_verifier = RuntimeIntegrityEvidenceVerifier(
-            {"independent-attestor": public}, expected_agent_id="test-agent",
-            replay_guard=SQLiteRuntimeIntegrityReplayGuard(
-                tempfile.mktemp(prefix="ztaef-runtime-replay-")
-            ),
-            max_age_seconds=30,
-        )
-        verified = evidence_verifier.verify(envelope, now=1001)
-        self.assertTrue(verified["verified"])
-        self.assertEqual(verified["integrity_state"], "HEALTHY")
-        self.assertEqual(verified["measurement_digest"], "sha256:approved-image")
+        with tempfile.TemporaryDirectory() as tempdir:
+            evidence_verifier = RuntimeIntegrityEvidenceVerifier(
+                {"independent-attestor": public}, expected_agent_id="test-agent",
+                replay_guard=SQLiteRuntimeIntegrityReplayGuard(
+                    tempdir + "/runtime-integrity.sqlite3"
+                ),
+                max_age_seconds=30,
+            )
+            verified = evidence_verifier.verify(envelope, now=1001)
+            self.assertTrue(verified["verified"])
+            self.assertEqual(verified["integrity_state"], "HEALTHY")
+            self.assertEqual(verified["measurement_digest"], "sha256:approved-image")
 
 
 if __name__ == "__main__": unittest.main()
