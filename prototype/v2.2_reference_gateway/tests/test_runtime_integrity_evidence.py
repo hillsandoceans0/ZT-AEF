@@ -25,6 +25,7 @@ class RuntimeIntegrityEvidenceTests(unittest.TestCase):
             "sequence_number": 7, "integrity_state": "HEALTHY",
             "measurement_digest": "sha256:approved-measurement",
             "hardware_root_id": "tpm-ek-identity",
+            "attestation_key_fingerprint": "ak-fingerprint",
         }
 
     def envelope(self, payload=None):
