@@ -82,6 +82,22 @@ class RuntimeAttestationTests(unittest.TestCase):
             verifier.verify_and_consume({"payload":stale,"quote":"fixture-hardware-quote"},now=1001)
 
 
+    def test_unaccepted_hardware_result_cannot_be_signed(self):
+        signing_key = Ed25519PrivateKey.generate()
+
+        class FakeKms:
+            def sign(self, key_id, message):
+                return signing_key.sign(message)
+
+        signer = KmsRuntimeIntegrityDecisionSigner(
+            FakeKms(), "alias/runtime-integrity", "independent-attestor"
+        )
+        with self.assertRaisesRegex(
+                HardwareAttestationError, "CANNOT_BE_SIGNED"):
+            signer.sign_verified_decision(
+                {"accepted": False, "source": "agent"}, agent_id="darsa-agent"
+            )
+
     def test_verified_hardware_decision_is_kms_signed_for_metacognitive_verification(self):
         hardware_verifier = RuntimeAttestationVerifier(
             FakeQuoteProvider(self.claims), self.policy, self.store
