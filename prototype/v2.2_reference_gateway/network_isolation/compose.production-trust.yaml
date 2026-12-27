@@ -43,6 +43,9 @@ services:
       - ./postgres_self_model_store.py:/app/postgres_self_model_store.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
       - ./distributed_state.py:/app/distributed_state.py:ro
+      - ./runtime_attestation.py:/app/runtime_attestation.py:ro
+      - ./discrepancy_monitor.py:/app/discrepancy_monitor.py:ro
+      - ./quarantine_signing.py:/app/quarantine_signing.py:ro
       - ./mtls_identity.py:/app/mtls_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
     networks: [agent_net, resource_net]
