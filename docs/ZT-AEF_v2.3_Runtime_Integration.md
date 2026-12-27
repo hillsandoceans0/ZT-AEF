@@ -11,7 +11,8 @@ Connect the persistent self-model and independently validated experience ledger 
 - `self_model_client.py`: mTLS agent client for current self-model, history, validated experience reads, and revision-checked snapshot writes.
 - `network_isolation/experience_validation_service.py`: separate mTLS service. Only the monitor workload identity may submit a validation request. The service requires a consistent three-source monitor result, signs the canonical experience envelope using a dedicated AWS KMS Ed25519 key, and stores it through `PostgresSelfModelStore`.
 - `metacognitive_runtime.py`: deterministic contradiction evaluator comparing agent predictions with validator-signed outcomes and independent runtime-integrity evidence.
-- `monitor_service.py`: forwards a consistent three-source result to the experience validator over mTLS.
+- `monitor_service.py`: queues a consistent three-source result for experience validation over mTLS.
+- Monitor persistence now includes a separate experience-validation outbox in SQLite and PostgreSQL. The periodic sweeper retries unacknowledged deliveries after restart; the deterministic event ID and validator-side uniqueness constraint make retries idempotent. Only an explicit `VALIDATED` response acknowledges delivery.
 - `compose.production-trust.yaml`: adds the validator service to the production-trust profile and mounts dedicated server/client certificates.
 
 ## Learning and contradiction rules
@@ -51,7 +52,7 @@ Unit tests cover contradiction handling, validated-evidence provenance, capabili
 
 Remaining integration work includes:
 - Wire the adapter into the actual Darsa runtime lifecycle and initialize its first self-model.
-- Provide a durable retry/outbox for monitor-to-validator delivery failures.
+- Add operational backoff, bounded retry/dead-letter alerting and concurrent-worker claim/lease semantics to the durable experience outbox; current implementation retries pending records on each sweeper pass and is a single-monitor baseline, not yet a horizontally scaled dispatcher.
 - Add a production integration probe with real KMS and managed PostgreSQL, plus mTLS negative tests for the new service.
 - Add calibrated multi-observation capability updates rather than adjusting capability claims from single outcomes.
 - Connect metacognitive anomaly outputs to the live autonomy evaluator as a veto/escalation input, without allowing them to create authority.
