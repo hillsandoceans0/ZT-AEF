@@ -118,10 +118,12 @@ class KmsRuntimeIntegrityDecisionSigner:
             raise HardwareAttestationError("RUNTIME_AGENT_ID_REQUIRED")
         measurement = result.get("measurement_digest")
         hardware_root = result.get("hardware_root_id")
+        attestation_key = result.get("attestation_key_fingerprint")
         sequence = result.get("sequence_number")
         observed_at = result.get("verified_at")
         if (not isinstance(measurement, str) or not measurement
                 or not isinstance(hardware_root, str) or not hardware_root
+                or not isinstance(attestation_key, str) or not attestation_key
                 or type(sequence) is not int or sequence < 1
                 or type(observed_at) is not int):
             raise HardwareAttestationError("RUNTIME_DECISION_FIELDS_INVALID")
@@ -136,6 +138,7 @@ class KmsRuntimeIntegrityDecisionSigner:
             "integrity_state": "COMPROMISED" if result.get("compromised") is True else "HEALTHY",
             "measurement_digest": measurement,
             "hardware_root_id": hardware_root,
+            "attestation_key_fingerprint": attestation_key,
         }
         canonical_payload = json.dumps(
             payload, sort_keys=True, separators=(",", ":"),
