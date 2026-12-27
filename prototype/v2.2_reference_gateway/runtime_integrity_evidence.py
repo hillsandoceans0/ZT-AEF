@@ -29,6 +29,7 @@ class RuntimeIntegrityEvidenceVerifier:
     REQUIRED = {
         "agent_id", "verifier_id", "event_id", "observed_at", "sequence_number",
         "integrity_state", "measurement_digest", "hardware_root_id",
+        "attestation_key_fingerprint",
     }
 
     def __init__(self, trusted_verifier_keys: Mapping[str, bytes], *,
@@ -68,6 +69,8 @@ class RuntimeIntegrityEvidenceVerifier:
                 or not payload["measurement_digest"]
                 or not isinstance(payload.get("hardware_root_id"), str)
                 or not payload["hardware_root_id"]
+                or not isinstance(payload.get("attestation_key_fingerprint"), str)
+                or not payload["attestation_key_fingerprint"]
                 or payload.get("integrity_state") not in {"HEALTHY", "COMPROMISED", "UNKNOWN"}):
             raise RuntimeIntegrityEvidenceError("RUNTIME_INTEGRITY_PAYLOAD_INVALID")
         if payload["observed_at"] > now or now - payload["observed_at"] > self.max_age_seconds:
@@ -89,6 +92,7 @@ class RuntimeIntegrityEvidenceVerifier:
             "sequence_number": payload["sequence_number"],
             "measurement_digest": payload["measurement_digest"],
             "hardware_root_id": payload["hardware_root_id"],
+            "attestation_key_fingerprint": payload["attestation_key_fingerprint"],
             "evidence_digest": digest,
             "verifier_id": verifier_id,
         }
