@@ -77,7 +77,9 @@ class MetacognitiveRuntime:
             validated_experiences=experiences,
             runtime_integrity=runtime_integrity,
         )
-        if assessment.proposed_snapshot == snapshot:
+        stored_without_provenance = {key: value for key, value in snapshot.items()
+                                     if key != "provenance"}
+        if assessment.proposed_snapshot == stored_without_provenance:
             return {"changed": False, "assessment": assessment,
                     "revision": current["revision"]}
         proposed = dict(assessment.proposed_snapshot)
