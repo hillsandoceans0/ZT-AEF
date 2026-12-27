@@ -142,6 +142,7 @@ capability claim. The agent-side adapter proposes a revision-checked self-model
 update; the existing gateway/PEP/resource authorization path remains mandatory.
 
 This branch is an integration step, not a production deployment certification.
-Monitor-to-validator delivery currently occurs on the successful monitor
-ingestion request path; durable retry/outbox and a real KMS/PostgreSQL/mTLS
+Monitor-to-validator delivery occurs after successful monitor ingestion and is
+retried when an authorized operation-status poll finds the stored resource
+evidence. A durable validator-delivery outbox and a real KMS/PostgreSQL/mTLS
 end-to-end acceptance probe remain required before production rollout.
