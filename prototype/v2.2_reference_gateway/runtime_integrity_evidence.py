@@ -7,6 +7,7 @@ verification fails closed.
 from __future__ import annotations
 
 import base64
+from contextlib import closing
 import hashlib
 import json
 import sqlite3
@@ -38,7 +39,7 @@ class SQLiteRuntimeIntegrityReplayGuard:
         self.database_path = database_path
         self.timeout = timeout
         try:
-            with self._connect() as conn:
+            with closing(self._connect()) as conn:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.execute("PRAGMA synchronous=FULL")
                 conn.execute("""
@@ -81,7 +82,7 @@ class SQLiteRuntimeIntegrityReplayGuard:
                 sequence_number: int, evidence_digest: str, now: int) -> None:
         """Atomically accept a strictly increasing sequence exactly once."""
         try:
-            with self._connect() as conn:
+            with closing(self._connect()) as conn:
                 conn.execute("BEGIN IMMEDIATE")
                 current = conn.execute(
                     """SELECT last_sequence FROM ztaef_runtime_integrity_highwater
