@@ -82,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
     e=normalize(d["receipt"],"resource","EFFECT","SUCCEEDED");expected=e.request_digest
    else:self.send_error(404);return
    if not isinstance(expected,str) or not expected:raise ValueError("expected digest required")
-   STORE.ingest(e,expected);STORE.sweep_timeouts();s=STORE.status(e.operation_id);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(e.operation_id);s["experience_validation"]=validate_experience(s,e);self.respond(200,s)
+   STORE.ingest(e,expected);STORE.sweep_timeouts();s=STORE.status(e.operation_id);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(e.operation_id);s["experience_validation"]=STORE.experience_validation_status(e.operation_id);self.respond(200,s)
   except PermissionError as e:self.respond(403,{"error":str(e)})
   except (ValueError,KeyError,TypeError,json.JSONDecodeError) as e:self.respond(400,{"error":str(e)})
  def do_GET(self):
@@ -92,14 +92,13 @@ class Handler(BaseHTTPRequestHandler):
   op=unquote(self.path[len("/status/"):])
   if not op or "/" in op:self.respond(400,{"error":"invalid operation id"});return
   STORE.sweep_timeouts();s=STORE.status(op);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(op)
-  latest=STORE.latest_resource_evidence(op)
-  if latest is not None:s["experience_validation"]=validate_experience(s,latest)
+  s["experience_validation"]=STORE.experience_validation_status(op)
   self.respond(200,s)
  def respond(self,n,x):
   b=json.dumps(x,sort_keys=True).encode();self.send_response(n);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
  def log_message(self,*a):pass
 if __name__=="__main__":
- TimeoutSweeper(STORE,contain,interval_seconds=float(os.environ.get("MONITOR_SWEEP_INTERVAL_SECONDS","1"))).start()
+ TimeoutSweeper(STORE,contain,interval_seconds=float(os.environ.get("MONITOR_SWEEP_INTERVAL_SECONDS","1")),on_experience=validate_experience).start()
  server=ThreadingHTTPServer(("0.0.0.0",8090),Handler)
  if os.environ.get("MONITOR_TLS_REQUIRED","false").lower()=="true":
   tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
