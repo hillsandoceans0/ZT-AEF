@@ -372,6 +372,8 @@ class DurableMonitorStore:
             if worker_id is not None:
                 where += " AND lease_owner=? AND lease_until>?"
                 params.extend((worker_id, now))
+            else:
+                where += " AND lease_owner IS NULL"
             db.execute(
                 f"""UPDATE monitor_experience_outbox SET attempts=?,
                     last_attempt_at=?,last_result=?,
