@@ -192,6 +192,57 @@ class PostgresBackendsTests(unittest.TestCase):
         restarted = PostgresDurableMonitorStore(self.dsn, self.monitor, 5)
         self.assertIsNotNone(restarted.containment_status("missing-op")["delivered_at"])
 
+    def test_postgres_experience_outbox_claims_are_exclusive_and_dead_letter(self):
+        request_digest = "e" * 64
+        operation_id = "experience-outbox-claim"
+        events = [
+            issue_evidence(self.monitor_keys["agent"], source="agent",
+                event_type="INTENT", operation_id=operation_id,
+                request_digest=request_digest, outcome="PROPOSED", observed_at=800),
+            issue_evidence(self.monitor_keys["pep"], source="pep",
+                event_type="AUTHORIZATION", operation_id=operation_id,
+                request_digest=request_digest, outcome="ALLOW", observed_at=801),
+            issue_evidence(self.monitor_keys["resource"], source="resource",
+                event_type="EFFECT", operation_id=operation_id,
+                request_digest=request_digest, outcome="SUCCEEDED", observed_at=802),
+        ]
+        for event in events:
+            status = self.monitor_store.ingest(event, request_digest, now=802)
+        self.assertEqual(status["state"], "CONSISTENT")
+
+        stores = [PostgresDurableMonitorStore(self.dsn, self.monitor, 5) for _ in range(2)]
+        def claim(index):
+            return stores[index].claim_experience_validations(
+                f"worker-{index}", now=803, lease_seconds=5, max_attempts=2
+            )
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            claimed = list(pool.map(claim, range(2)))
+        self.assertEqual(sum(len(batch) for batch in claimed), 1)
+        owner = next(batch[0]["lease_owner"] for batch in claimed if batch)
+        failed = self.monitor_store.record_experience_validation_attempt(
+            operation_id, "PENDING_RETRY", now=803, worker_id=owner, max_attempts=2
+        )
+        self.assertEqual(failed["attempts"], 1)
+        self.assertEqual(failed["next_attempt_at"], 804)
+        self.assertEqual(
+            self.monitor_store.claim_experience_validations(
+                "too-early", now=803, max_attempts=2
+            ), []
+        )
+        retry = self.monitor_store.claim_experience_validations(
+            "worker-retry", now=804, max_attempts=2
+        )
+        self.assertEqual(len(retry), 1)
+        dead = self.monitor_store.record_experience_validation_attempt(
+            operation_id, "PENDING_RETRY", now=804,
+            worker_id="worker-retry", max_attempts=2,
+        )
+        self.assertEqual(dead["dead_lettered_at"], 804)
+        self.assertEqual(dead["last_error"], "PENDING_RETRY")
+        self.assertEqual(self.monitor_store.pending_experience_validations(), [])
+
+
+
     def test_postgres_challenge_authentication_and_replay_protection(self):
         key = self.telemetry_key
         request = sign_challenge_request(
