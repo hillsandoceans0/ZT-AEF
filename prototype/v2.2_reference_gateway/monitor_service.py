@@ -91,7 +91,10 @@ class Handler(BaseHTTPRequestHandler):
   except PermissionError as e:self.respond(403,{"error":str(e)});return
   op=unquote(self.path[len("/status/"):])
   if not op or "/" in op:self.respond(400,{"error":"invalid operation id"});return
-  STORE.sweep_timeouts();s=STORE.status(op);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(op);self.respond(200,s)
+  STORE.sweep_timeouts();s=STORE.status(op);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(op)
+  latest=STORE.latest_resource_evidence(op)
+  if latest is not None:s["experience_validation"]=validate_experience(s,latest)
+  self.respond(200,s)
  def respond(self,n,x):
   b=json.dumps(x,sort_keys=True).encode();self.send_response(n);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
  def log_message(self,*a):pass
