@@ -7,7 +7,7 @@ on:
       - "prototype/v2.2_reference_gateway/**"
       - ".github/workflows/v2.2-monitor.yml"
   pull_request:
-    branches: [main]
+    branches: [main, architecture/v2.2-unified-security]
     paths:
       - "prototype/v2.2_reference_gateway/**"
       - ".github/workflows/v2.2-monitor.yml"
