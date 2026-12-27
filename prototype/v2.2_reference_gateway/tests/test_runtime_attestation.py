@@ -1,4 +1,5 @@
 import sys
+import tempfile
 from pathlib import Path
 import unittest
 
@@ -10,7 +11,9 @@ from runtime_attestation import (
 )
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from runtime_integrity_evidence import RuntimeIntegrityEvidenceVerifier
+from runtime_integrity_evidence import (
+    RuntimeIntegrityEvidenceVerifier, SQLiteRuntimeIntegrityReplayGuard,
+)
 
 class MemoryStore:
     def __init__(self): self.challenges, self.last = {}, {}
@@ -95,7 +98,7 @@ class RuntimeAttestationTests(unittest.TestCase):
         with self.assertRaisesRegex(
                 HardwareAttestationError, "CANNOT_BE_SIGNED"):
             signer.sign_verified_decision(
-                {"accepted": False, "source": "agent"}, agent_id="darsa-agent"
+                {"accepted": False, "source": "agent"}, agent_id="test-agent"
             )
 
     def test_verified_hardware_decision_is_kms_signed_for_metacognitive_verification(self):
@@ -121,7 +124,10 @@ class RuntimeAttestationTests(unittest.TestCase):
             serialization.Encoding.Raw, serialization.PublicFormat.Raw
         )
         evidence_verifier = RuntimeIntegrityEvidenceVerifier(
-            {"independent-attestor": public}, expected_agent_id="darsa-agent",
+            {"independent-attestor": public}, expected_agent_id="test-agent",
+            replay_guard=SQLiteRuntimeIntegrityReplayGuard(
+                tempfile.mktemp(prefix="ztaef-runtime-replay-")
+            ),
             max_age_seconds=30,
         )
         verified = evidence_verifier.verify(envelope, now=1001)
