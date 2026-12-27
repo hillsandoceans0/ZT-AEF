@@ -1,5 +1,9 @@
+import base64
 import unittest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from metacognitive_runtime import MetacognitiveEngine
+from runtime_integrity_evidence import RuntimeIntegrityEvidenceVerifier, canonical
 
 
 def snapshot():
@@ -23,13 +27,35 @@ def experience(outcome="FAILED"):
 
 class MetacognitiveRuntimeTests(unittest.TestCase):
     def setUp(self):
-        self.engine = MetacognitiveEngine()
+        self.integrity_key = Ed25519PrivateKey.generate()
+        public = self.integrity_key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        self.integrity_verifier = RuntimeIntegrityEvidenceVerifier(
+            {"attestation-service": public}, expected_agent_id="darsa-agent",
+            max_age_seconds=30,
+        )
+        self.engine = MetacognitiveEngine(
+            runtime_integrity_verifier=self.integrity_verifier
+        )
+
+    def integrity(self, state="HEALTHY", *, observed_at=1001, sequence=1):
+        payload = {
+            "agent_id": "darsa-agent", "verifier_id": "attestation-service",
+            "event_id": f"integrity-{sequence}", "observed_at": observed_at,
+            "sequence_number": sequence, "integrity_state": state,
+            "measurement_digest": "sha256:approved-image",
+            "hardware_root_id": "tpm-root-1",
+        }
+        signature = self.integrity_key.sign(canonical(payload))
+        return {"payload": payload,
+                "signature": base64.b64encode(signature).decode("ascii")}
 
     def test_unvalidated_or_absent_observation_does_not_change_belief(self):
         result = self.engine.assess(
             snapshot(), predictions=({"operation_id": "op-1",
                                      "expected_outcome": "SUCCEEDED"},),
-            runtime_integrity={"verified": True, "compromised": False})
+            runtime_integrity_envelope=self.integrity())
         self.assertEqual(result.contradictions, ())
         self.assertEqual(result.proposed_snapshot["confidence"], 0.9)
 
@@ -40,7 +66,7 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
                           "expected_outcome": "SUCCEEDED",
                           "capability_claim": "test_execution"},),
             validated_experiences=(experience(),),
-            runtime_integrity={"verified": True, "compromised": False},
+            runtime_integrity_envelope=self.integrity(),
         )
         codes = {item.code for item in result.contradictions}
         self.assertIn("PREDICTION_OUTCOME_CONTRADICTED", codes)
@@ -56,26 +82,26 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
             snapshot(),
             predictions=({"operation_id": "op-1", "expected_outcome": "SUCCEEDED"},),
             validated_experiences=(experience(),),
-            runtime_integrity={"verified": True, "compromised": False},
+            runtime_integrity_envelope=self.integrity(),
         )
         second = self.engine.assess(
             first.proposed_snapshot,
             predictions=({"operation_id": "op-1", "expected_outcome": "SUCCEEDED"},),
             validated_experiences=(experience(),),
-            runtime_integrity={"verified": True, "compromised": False},
+            runtime_integrity_envelope=self.integrity(),
         )
         self.assertEqual(second.contradictions, ())
         self.assertEqual(second.proposed_snapshot["confidence"], 0.85)
 
     def test_independent_runtime_compromise_is_critical(self):
         result = self.engine.assess(
-            snapshot(), runtime_integrity={"verified": True, "compromised": True})
+            snapshot(), runtime_integrity_envelope=self.integrity("COMPROMISED"))
         self.assertEqual(result.proposed_snapshot["integrity_state"], "COMPROMISED")
         self.assertEqual(result.contradictions[0].severity, "CRITICAL")
 
     def test_unverified_runtime_integrity_cannot_be_ignored(self):
         result = self.engine.assess(
-            snapshot(), runtime_integrity={"verified": False, "compromised": False})
+            snapshot(), runtime_integrity_envelope={"payload": self.integrity()["payload"], "signature": "invalid"})
         self.assertEqual(result.proposed_snapshot["integrity_state"], "UNKNOWN")
         self.assertEqual(result.contradictions[0].code,
                          "INDEPENDENT_RUNTIME_INTEGRITY_UNVERIFIED")
@@ -96,7 +122,7 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
     def test_fresh_verified_runtime_can_resolve_unknown_state(self):
         unknown = self.engine.assess(snapshot()).proposed_snapshot
         result = self.engine.assess(
-            unknown, runtime_integrity={"verified": True, "compromised": False})
+            unknown, runtime_integrity_envelope=self.integrity())
         self.assertEqual(result.proposed_snapshot["integrity_state"], "HEALTHY")
         self.assertNotIn("INDEPENDENT_RUNTIME_INTEGRITY_MISSING",
                          result.proposed_snapshot["anomalies"])
@@ -113,7 +139,7 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
 
     def test_capability_claims_are_never_expanded_by_learning(self):
         result = self.engine.assess(snapshot(), validated_experiences=(experience("SUCCEEDED"),),
-                                    runtime_integrity={"verified": True, "compromised": False})
+                                    runtime_integrity_envelope=self.integrity())
         self.assertEqual(result.proposed_snapshot["capability_claims"], ["test_execution"])
 
 
