@@ -1,26 +1,32 @@
 import base64
+import tempfile
 import unittest
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from runtime_integrity_evidence import (
-    RuntimeIntegrityEvidenceError, RuntimeIntegrityEvidenceVerifier, canonical,
+    RuntimeIntegrityEvidenceError, RuntimeIntegrityEvidenceVerifier,
+    SQLiteRuntimeIntegrityReplayGuard, canonical,
 )
 
 
 class RuntimeIntegrityEvidenceTests(unittest.TestCase):
     def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.guard = SQLiteRuntimeIntegrityReplayGuard(
+            self.tempdir.name + "/runtime-integrity.sqlite3"
+        )
         self.private = Ed25519PrivateKey.generate()
         public = self.private.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw
         )
         self.verifier = RuntimeIntegrityEvidenceVerifier(
-            {"independent-attestor": public}, expected_agent_id="darsa-agent",
-            max_age_seconds=30,
+            {"independent-attestor": public}, expected_agent_id="test-agent",
+            replay_guard=self.guard, max_age_seconds=30,
         )
         self.payload = {
-            "agent_id": "darsa-agent", "verifier_id": "independent-attestor",
+            "agent_id": "test-agent", "verifier_id": "independent-attestor",
             "event_id": "attestation-event-1", "observed_at": 1000,
             "sequence_number": 7, "integrity_state": "HEALTHY",
             "measurement_digest": "sha256:approved-measurement",
@@ -28,18 +34,50 @@ class RuntimeIntegrityEvidenceTests(unittest.TestCase):
             "attestation_key_fingerprint": "ak-fingerprint",
         }
 
+    def tearDown(self):
+        self.tempdir.cleanup()
+
     def envelope(self, payload=None):
         payload = dict(self.payload if payload is None else payload)
         signature = self.private.sign(canonical(payload))
         return {"payload": payload,
                 "signature": base64.b64encode(signature).decode("ascii")}
 
-    def test_valid_independent_signature_is_accepted(self):
+    def test_valid_independent_signature_is_accepted_once(self):
         result = self.verifier.verify(self.envelope(), now=1010)
         self.assertTrue(result["verified"])
         self.assertEqual(result["integrity_state"], "HEALTHY")
         self.assertEqual(result["hardware_root_id"], "tpm-ek-identity")
         self.assertEqual(result["sequence_number"], 7)
+
+    def test_duplicate_envelope_is_rejected_as_replay(self):
+        envelope = self.envelope()
+        self.verifier.verify(envelope, now=1010)
+        with self.assertRaisesRegex(RuntimeIntegrityEvidenceError, "REPLAY_OR_SEQUENCE_ROLLBACK"):
+            self.verifier.verify(envelope, now=1010)
+
+    def test_lower_sequence_is_rejected_after_restart(self):
+        self.verifier.verify(self.envelope(), now=1010)
+        # A new guard instance models a verifier process restart.
+        restarted_guard = SQLiteRuntimeIntegrityReplayGuard(
+            self.tempdir.name + "/runtime-integrity.sqlite3"
+        )
+        restarted = RuntimeIntegrityEvidenceVerifier(
+            {"independent-attestor": self.private.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw
+            )},
+            expected_agent_id="test-agent", replay_guard=restarted_guard,
+            max_age_seconds=30,
+        )
+        lower = {**self.payload, "event_id": "event-6", "sequence_number": 6}
+        with self.assertRaisesRegex(RuntimeIntegrityEvidenceError, "REPLAY_OR_SEQUENCE_ROLLBACK"):
+            restarted.verify(self.envelope(lower), now=1010)
+
+    def test_higher_sequence_is_accepted(self):
+        self.verifier.verify(self.envelope(), now=1010)
+        higher = {**self.payload, "event_id": "event-8", "sequence_number": 8}
+        result = self.verifier.verify(self.envelope(higher), now=1011)
+        self.assertEqual(result["sequence_number"], 8)
 
     def test_tampered_payload_is_rejected(self):
         envelope = self.envelope()
