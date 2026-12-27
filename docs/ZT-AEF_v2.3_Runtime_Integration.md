@@ -51,12 +51,12 @@ The validator IAM role should have only `DescribeKey`, `GetPublicKey`, and `Sign
 
 ## Verification scope and remaining work
 
-Unit tests cover contradiction handling, validated-evidence provenance, capability-claim conservatism, integrity disagreement, replay rejection, sequence rollback rejection, acceptance of higher sequences, and persistence across verifier restart. CI must validate the new Compose profile and all tests before this milestone is called verified.
+Unit tests cover contradiction handling, validated-evidence provenance, capability-claim conservatism, integrity disagreement, replay rejection, sequence rollback rejection, acceptance of higher sequences, and persistence across verifier restart. PostgreSQL integration tests cover replay persistence, rollback rejection, and concurrent-worker atomicity. The latest CI run has passed unit tests, reference gateway unit tests, Compose validation, and PostgreSQL transactional-state tests; the isolated network-path bypass probe is still running.
 
 Remaining integration work includes:
 - Wire the adapter into the target runtime lifecycle and initialize its first self-model.
 - Add operational backoff, bounded retry/dead-letter alerting and concurrent-worker claim/lease semantics to the durable experience outbox; current implementation retries pending records on each sweeper pass and is a single-monitor baseline, not yet a horizontally scaled dispatcher.
-- Add a production integration probe with real KMS and managed PostgreSQL, including PostgreSQL replay-guard concurrency/restart tests and mTLS negative tests for the new service.
+- Add a production integration probe with real KMS and managed PostgreSQL, plus mTLS negative tests for the new service.
 - Add calibrated multi-observation capability updates rather than adjusting capability claims from single outcomes.
 - Connect metacognitive anomaly outputs to the live autonomy evaluator as a veto/escalation input, without allowing them to create authority.
 - Test revocation, key rotation, validator outage, concurrent self-model revisions, and monitor/validator compromise boundaries.
