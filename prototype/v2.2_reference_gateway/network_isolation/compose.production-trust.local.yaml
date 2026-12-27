@@ -1,0 +1,27 @@
+services:
+  postgres:
+    profiles: ["local-postgres"]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-ztaef}"
+      POSTGRES_USER: "${POSTGRES_USER:-ztaef}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [identity_net, resource_net]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U ${POSTGRES_USER:-ztaef} -d ${POSTGRES_DB:-ztaef}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  identity_service:
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  resource:
+    depends_on:
+      postgres: {condition: service_healthy}
+
+volumes:
+  postgres_data:

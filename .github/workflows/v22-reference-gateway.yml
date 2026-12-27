@@ -1,0 +1,111 @@
+name: v2.2 Reference Gateway Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v22-reference-gateway.yml"
+  push:
+    branches: [main]
+    paths:
+      - "prototype/v2.2_reference_gateway/**"
+      - ".github/workflows/v22-reference-gateway.yml"
+
+# Keep only the newest validation run for this workflow and PR/branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  reference-gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install cryptographic dependency
+        run: python -m pip install cryptography==44.0.2 'PyJWT[crypto]==2.10.1' 'psycopg[binary]==3.2.6'
+      - name: Validate production-trust Compose profile
+        working-directory: prototype/v2.2_reference_gateway/network_isolation
+        env:
+          HUMAN_OIDC_ISSUER: https://issuer.example/
+          HUMAN_OIDC_AUDIENCE: ztaef-human
+          HUMAN_OIDC_JWKS_URL: https://issuer.example/.well-known/jwks.json
+          HUMAN_OIDC_ALLOWED_ACR: urn:test:strong
+          ADMIN_OIDC_ISSUER: https://issuer.example/
+          ADMIN_OIDC_AUDIENCE: ztaef-admin
+          ADMIN_OIDC_JWKS_URL: https://issuer.example/.well-known/jwks.json
+          ADMIN_OIDC_ALLOWED_ACR: urn:test:strong
+          IDENTITY_INTERNAL_TOKEN: 0123456789abcdef0123456789abcdef
+          AWS_REGION: ap-south-1
+          ISSUER_KMS_KEY_ID: alias/test-issuer
+          RESOURCE_ISSUER_PUBLIC_KEY: AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=
+          IDENTITY_DATABASE_URL: postgresql://ztaef:test@postgres:5432/ztaef?sslmode=disable
+          RESOURCE_DATABASE_URL: postgresql://ztaef:test@postgres:5432/ztaef?sslmode=disable
+          MONITOR_DATABASE_URL: postgresql://ztaef:test@postgres:5432/ztaef?sslmode=disable
+          TELEMETRY_DATABASE_URL: postgresql://ztaef:test@postgres:5432/ztaef?sslmode=disable
+          POSTGRES_PASSWORD: test
+          ZT_AEF_TLS_DIR: /tmp/ztaef-test-tls
+        run: docker compose -f compose.yaml -f compose.production-trust.yaml -f compose.production-trust.local.yaml --profile production-trust --profile local-postgres config --quiet
+      - name: Run reference gateway unit tests
+        working-directory: prototype/v2.2_reference_gateway
+        run: python -m unittest discover -s tests -v
+      - name: Run isolated network-path bypass probe
+        working-directory: prototype/v2.2_reference_gateway/network_isolation
+        run: |
+          # Use one merged Compose model for the entire run. Switching models
+          # mid-run recreates dependencies and can rerun the one-use approval harness.
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml up -d monitor resource gateway
+          # First prove a legitimate, fully evidenced operation succeeds.
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm agent_probe
+          # Then simulate first-use theft of a pre-issued artifact. Its resource
+          # receipt arrives without matching agent/PEP evidence and must time out.
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm gateway_attack_probe
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm quarantine_probe
+          # Finally, isolate a fresh approved operation: the agent signs a false
+          # digest while the PEP sees the real request. The gateway must not dispatch.
+          docker compose -f compose.yaml -f compose.compromised-agent.yaml run --rm compromised_agent_probe
+      - name: Dump network-isolation service logs on failure
+        if: failure()
+        working-directory: prototype/v2.2_reference_gateway/network_isolation
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
+      - name: Tear down network probe
+        if: always()
+        working-directory: prototype/v2.2_reference_gateway/network_isolation
+        run: docker compose down --volumes --remove-orphans
+
+
+  postgres-state-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ztaef_test
+          POSTGRES_DB: ztaef_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ztaef_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL and cryptographic dependencies
+        run: python -m pip install cryptography==44.0.2 'PyJWT[crypto]==2.10.1' 'psycopg[binary]==3.2.6'
+      - name: Run PostgreSQL transactional-state tests
+        working-directory: prototype/v2.2_reference_gateway
+        env:
+          ZT_AEF_TEST_DATABASE_URL: postgresql://postgres:ztaef_test@localhost:5432/ztaef_test
+        run: python -m unittest discover -s tests -p 'test_distributed_state.py' -v

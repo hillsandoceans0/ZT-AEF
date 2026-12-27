@@ -1,0 +1,80 @@
+import sys
+from pathlib import Path
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "network_isolation"))
+from runtime_attestation import (
+    HardwareAttestationError, RejectUnconfiguredQuoteProvider,
+    RuntimeAttestationPolicy, RuntimeAttestationVerifier,
+)
+
+class MemoryStore:
+    def __init__(self): self.challenges, self.last = {}, {}
+    def issue_challenge(self, source, operation_id, now):
+        nonce=f"nonce-{len(self.challenges)+1}"
+        self.challenges[nonce]={"source":source,"operation_id":operation_id,"expires":now+60,"consumed":False}
+        return {"source":source,"operation_id":operation_id,"nonce":nonce,"expires_at":now+60}
+    def consume_challenge(self, source, operation_id, nonce, sequence_number, now):
+        row=self.challenges.get(nonce)
+        if not row or row["source"]!=source or row["operation_id"]!=operation_id:
+            raise HardwareAttestationError("RUNTIME_CHALLENGE_UNKNOWN_OR_MISMATCHED")
+        if row["consumed"]: raise HardwareAttestationError("RUNTIME_CHALLENGE_ALREADY_CONSUMED")
+        if now>row["expires"]: raise HardwareAttestationError("RUNTIME_CHALLENGE_EXPIRED")
+        if sequence_number<=self.last.get(source,0):
+            raise HardwareAttestationError("RUNTIME_SEQUENCE_REPLAY_OR_ROLLBACK")
+        self.last[source]=sequence_number; row["consumed"]=True
+
+class FakeQuoteProvider:
+    def __init__(self, claims): self.claims=claims
+    def verify_quote(self, quote_b64, **kwargs):
+        if quote_b64!="fixture-hardware-quote":
+            raise HardwareAttestationError("QUOTE_SIGNATURE_INVALID")
+        return {**self.claims,"verified":True}
+
+class RuntimeAttestationTests(unittest.TestCase):
+    def setUp(self):
+        self.policy=RuntimeAttestationPolicy(
+            allowed_measurements={"agent":frozenset({"sha256:approved-image"})},
+            required_pcrs={"agent":{"0":"pcr0-approved","7":"pcr7-approved"}},
+            max_age_seconds=30)
+        self.store=MemoryStore()
+        self.challenge=self.store.issue_challenge("agent","op-1",1000)
+        self.payload={"source":"agent","operation_id":"op-1","nonce":self.challenge["nonce"],
+            "sequence_number":1,"observed_at":1000,"measurement_digest":"sha256:approved-image",
+            "event_log_digest":"sha256:event-log","pcrs":{"0":"pcr0-approved","7":"pcr7-approved"}}
+        self.claims={**self.payload,"hardware_root_id":"tpm-ek-fingerprint",
+                     "attestation_key_fingerprint":"ak-fingerprint"}
+
+    def test_verified_quote_is_accepted_and_one_use(self):
+        verifier=RuntimeAttestationVerifier(FakeQuoteProvider(self.claims),self.policy,self.store)
+        result=verifier.verify_and_consume({"payload":self.payload,"quote":"fixture-hardware-quote"},now=1001)
+        self.assertTrue(result["accepted"])
+        self.assertEqual(result["hardware_root_id"],"tpm-ek-fingerprint")
+        with self.assertRaisesRegex(HardwareAttestationError,"ALREADY_CONSUMED"):
+            verifier.verify_and_consume({"payload":self.payload,"quote":"fixture-hardware-quote"},now=1001)
+
+    def test_unconfigured_provider_fails_closed(self):
+        verifier=RuntimeAttestationVerifier(RejectUnconfiguredQuoteProvider(),self.policy,self.store)
+        with self.assertRaisesRegex(HardwareAttestationError,"PROVIDER_NOT_CONFIGURED"):
+            verifier.verify_and_consume({"payload":self.payload,"quote":"fixture-hardware-quote"},now=1001)
+
+    def test_measurement_allowlist_and_pcr_policy_are_enforced(self):
+        verifier=RuntimeAttestationVerifier(FakeQuoteProvider(self.claims),self.policy,self.store)
+        bad={**self.payload,"measurement_digest":"sha256:unknown"}
+        with self.assertRaisesRegex(HardwareAttestationError,"NOT_ALLOWLISTED"):
+            verifier.verify_and_consume({"payload":bad,"quote":"fixture-hardware-quote"},now=1001)
+        bad={**self.payload,"pcrs":{"0":"tampered","7":"pcr7-approved"}}
+        with self.assertRaisesRegex(HardwareAttestationError,"PCR_POLICY"):
+            verifier.verify_and_consume({"payload":bad,"quote":"fixture-hardware-quote"},now=1001)
+
+    def test_quote_must_bind_payload_and_be_fresh(self):
+        claims={**self.claims,"operation_id":"different-op"}
+        verifier=RuntimeAttestationVerifier(FakeQuoteProvider(claims),self.policy,self.store)
+        with self.assertRaisesRegex(HardwareAttestationError,"PAYLOAD_MISMATCH"):
+            verifier.verify_and_consume({"payload":self.payload,"quote":"fixture-hardware-quote"},now=1001)
+        stale={**self.payload,"observed_at":900}
+        verifier=RuntimeAttestationVerifier(FakeQuoteProvider(self.claims),self.policy,self.store)
+        with self.assertRaisesRegex(HardwareAttestationError,"FRESHNESS"):
+            verifier.verify_and_consume({"payload":stale,"quote":"fixture-hardware-quote"},now=1001)
+
+if __name__ == "__main__": unittest.main()

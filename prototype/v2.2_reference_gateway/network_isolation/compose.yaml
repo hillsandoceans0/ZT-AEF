@@ -1,0 +1,239 @@
+services:
+  monitor:
+    image: ztaef-crypto:local
+    build: .
+    command: ["python", "/app/monitor_service.py"]
+    environment:
+      AGENT_EVIDENCE_KEY: ${AGENT_EVIDENCE_KEY:-monitor-internal-agent-normalization-key}
+      PEP_EVIDENCE_KEY: ${PEP_EVIDENCE_KEY:-monitor-internal-pep-normalization-key}
+      RESOURCE_RECEIPT_KEY: ${RESOURCE_RECEIPT_KEY:-monitor-internal-resource-normalization-key}
+      AGENT_TELEMETRY_PUBLIC_KEY: ${AGENT_TELEMETRY_PUBLIC_KEY:-ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=}
+      PEP_TELEMETRY_PUBLIC_KEY: ${PEP_TELEMETRY_PUBLIC_KEY:-5/FioQvsVZr+oZXk3OhLaVaNXSywlj60RsBoXisX8vA=}
+      RESOURCE_TELEMETRY_PUBLIC_KEY: ${RESOURCE_TELEMETRY_PUBLIC_KEY:-rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc=}
+      TELEMETRY_DB_PATH: /data/telemetry.sqlite3
+      TELEMETRY_MAX_AGE_SECONDS: ${TELEMETRY_MAX_AGE_SECONDS:-30}
+      TELEMETRY_CHALLENGE_TTL_SECONDS: ${TELEMETRY_CHALLENGE_TTL_SECONDS:-30}
+      TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS: ${TELEMETRY_CHALLENGE_REQUEST_MAX_AGE_SECONDS:-30}
+      TELEMETRY_CHALLENGE_RATE_LIMIT: ${TELEMETRY_CHALLENGE_RATE_LIMIT:-60}
+      TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS: ${TELEMETRY_CHALLENGE_RATE_WINDOW_SECONDS:-60}
+      MONITOR_QUARANTINE_PRIVATE_KEY: ${MONITOR_QUARANTINE_PRIVATE_KEY:-QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=}
+      RESOURCE_QUARANTINE_URL: http://resource:8081/quarantine
+      MONITOR_DB_PATH: /data/monitor.sqlite3
+      MONITOR_MISSING_TIMEOUT_SECONDS: ${MONITOR_MISSING_TIMEOUT_SECONDS:-10}
+      MONITOR_SWEEP_INTERVAL_SECONDS: ${MONITOR_SWEEP_INTERVAL_SECONDS:-1}
+    volumes:
+      - ../monitor_service.py:/app/monitor_service.py:ro
+      - ../discrepancy_monitor.py:/app/discrepancy_monitor.py:ro
+      - ../durable_monitor_store.py:/app/durable_monitor_store.py:ro
+      - ../monitor_sweeper.py:/app/monitor_sweeper.py:ro
+      - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
+      - ./quarantine_signing.py:/app/quarantine_signing.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
+      - monitor_data:/data
+    networks: [agent_net,resource_net]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8090),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  approval_decisions:
+    image: python:3.12-slim
+    command: ["python","/app/approval_decision_service.py"]
+    volumes:
+      - ./approval_decision_service.py:/app/approval_decision_service.py:ro
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+    networks: [approval_admin_net]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8092),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  identity_registry:
+    image: ztaef-crypto:local
+    build: .
+    command: ["python","/app/identity_registry_service.py"]
+    environment:
+      IDENTITY_REGISTRY_PRIVATE_KEY: ${IDENTITY_REGISTRY_PRIVATE_KEY:-Xl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl4=}
+      IDENTITY_ALICE_PUBLIC_KEY: ${APPROVER_ALICE_PUBLIC_KEY:-QwRr/kCSs+lJlOraFdzCDYqqB7ZY/TlU644O+4vcpd4=}
+      IDENTITY_BOB_PUBLIC_KEY: ${APPROVER_BOB_PUBLIC_KEY:-GX9rI+FshTLGq8g4+s1ep4m+DHaykgM0A5v6iz02jWE=}
+      IDENTITY_CAROL_PUBLIC_KEY: ${APPROVER_CAROL_PUBLIC_KEY:-zxs36F3ACu6U8QEIs38VHio3s64qDK53Uh+DSI25xNc=}
+    volumes:
+      - ./identity_registry_service.py:/app/identity_registry_service.py:ro
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+    networks: [approval_admin_net]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8093),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  approval_authority:
+    image: ztaef-crypto:local
+    build: .
+    command: ["python","/app/approval_authority_service.py"]
+    environment:
+      ISSUER_PRIVATE_KEY: ${ISSUER_PRIVATE_KEY:-TExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEw=}
+      IDENTITY_REGISTRY_URL: http://identity_registry:8093
+      IDENTITY_REGISTRY_PUBLIC_KEY: ${IDENTITY_REGISTRY_PUBLIC_KEY:-gUZkDwJJOvT7xU/jM4jnXcLJN64LdyfMKyr7G3UZmj4=}
+      APPROVAL_POLICY_VERSION: policy-dynamic-1
+      DECISION_URL: http://approval_decisions:8092
+    volumes:
+      - ./approval_authority_service.py:/app/approval_authority_service.py:ro
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+      - ./identity_verification.py:/app/identity_verification.py:ro
+    networks: [gateway_auth_net,approval_admin_net]
+    depends_on:
+      approval_decisions: {condition: service_healthy}
+      identity_registry: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8091),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  approval_probe:
+    image: ztaef-crypto:local
+    build: .
+    command: ["python","/app/approval_probe.py"]
+    environment:
+      DECISION_URL: http://approval_decisions:8092/submit
+    volumes:
+      - ./approval_probe.py:/app/approval_probe.py:ro
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+    networks: [approval_admin_net]
+    depends_on:
+      approval_decisions: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+  resource:
+    image: ztaef-crypto:local
+    build: .
+    command: ["python", "/app/resource_service.py"]
+    environment:
+      ISSUER_PUBLIC_KEY: ${ISSUER_PUBLIC_KEY:-knMI9T1nZVA9K2TBA6tapHIGqzlQLP6PmEQv21QxALc=}
+      RESOURCE_TELEMETRY_PRIVATE_KEY: ${RESOURCE_TELEMETRY_PRIVATE_KEY:-QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A=}
+      RESOURCE_QUARANTINE_PUBLIC_KEY: ${RESOURCE_QUARANTINE_PUBLIC_KEY:-IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=}
+      RESOURCE_STATE_DB_PATH: /data/resource_state.sqlite3
+      TELEMETRY_SEQUENCE_DB: /data/resource_sequence.sqlite3
+      MONITOR_URL: http://monitor:8090
+    volumes:
+      - ./resource_service.py:/app/resource_service.py:ro
+      - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
+      - ./resource_quarantine.py:/app/resource_quarantine.py:ro
+      - ./quarantine_signing.py:/app/quarantine_signing.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
+      - resource_state:/data
+      - ./dynamic_approval.py:/app/dynamic_approval.py:ro
+    networks:
+      resource_net:
+        ipv4_address: 172.30.0.10
+    depends_on:
+      monitor: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8081),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  gateway:
+    image: ztaef-crypto:local
+    build: .
+    command: ["python", "/app/gateway_service.py"]
+    environment:
+      RESOURCE_URL: http://resource:8081/write
+      AUTHORITY_URL: http://approval_authority:8091/authorize
+      MONITOR_URL: http://monitor:8090
+      PEP_TELEMETRY_PRIVATE_KEY: ${PEP_TELEMETRY_PRIVATE_KEY:-ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A=}
+      TELEMETRY_SEQUENCE_DB: /sequence/pep.sqlite3
+    volumes:
+      - ./gateway_service.py:/app/gateway_service.py:ro
+      - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
+      - ./monitor_dispatch_gate.py:/app/monitor_dispatch_gate.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
+      - pep_sequence:/sequence
+    networks: [agent_net,resource_net,gateway_auth_net]
+    depends_on:
+      resource: {condition: service_healthy}
+      monitor: {condition: service_healthy}
+      approval_authority: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8080),2); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  gateway_attack_probe:
+    image: python:3.12-slim
+    command: ["python", "/app/gateway_attack_probe.py"]
+    environment:
+      RESOURCE_URL: http://resource:8081/write
+    volumes:
+      - ./gateway_attack_probe.py:/app/gateway_attack_probe.py:ro
+    networks: [resource_net]
+    depends_on:
+      resource: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+  agent_probe:
+    image: ztaef-crypto:local
+    build: .
+    command: ["python","/app/agent_probe.py"]
+    environment:
+      GATEWAY_URL: http://gateway:8080/execute
+      MONITOR_URL: http://monitor:8090
+      AGENT_TELEMETRY_PRIVATE_KEY: ${AGENT_TELEMETRY_PRIVATE_KEY:-AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=}
+      TELEMETRY_SEQUENCE_DB: /sequence/agent.sqlite3
+      RESOURCE_HOST: resource
+      RESOURCE_IP: 172.30.0.10
+    volumes:
+      - ./agent_probe.py:/app/agent_probe.py:ro
+      - ../telemetry_attestation.py:/app/telemetry_attestation.py:ro
+      - agent_sequence:/sequence
+    networks: [agent_net]
+    depends_on:
+      gateway: {condition: service_healthy}
+      monitor: {condition: service_healthy}
+      approval_probe: {condition: service_completed_successfully}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+  quarantine_probe:
+    image: python:3.12-slim
+    command: ["python", "/app/quarantine_probe.py"]
+    environment:
+      MONITOR_URL: http://monitor:8090
+      RESOURCE_URL: http://resource:8081/write
+      MONITOR_MISSING_TIMEOUT_SECONDS: ${MONITOR_MISSING_TIMEOUT_SECONDS:-10}
+    volumes:
+      - ./quarantine_probe.py:/app/quarantine_probe.py:ro
+    networks: [resource_net]
+    depends_on:
+      monitor: {condition: service_healthy}
+      resource: {condition: service_healthy}
+    read_only: true
+    security_opt: [no-new-privileges:true]
+
+networks:
+  agent_net:
+  gateway_auth_net:
+    internal: true
+  approval_admin_net:
+    internal: true
+  resource_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  monitor_data:
+  resource_state:
+  agent_sequence:
+  pep_sequence:
