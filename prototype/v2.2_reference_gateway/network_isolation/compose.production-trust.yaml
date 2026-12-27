@@ -22,6 +22,8 @@ services:
       - ./runtime_attestation.py:/app/runtime_attestation.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
+    depends_on:
+      experience_validator: {condition: service_healthy}
 
   experience_validator:
     profiles: ["production-trust"]
