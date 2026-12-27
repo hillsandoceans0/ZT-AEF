@@ -12,11 +12,47 @@ services:
       MONITOR_TLS_CERT_FILE: /run/ztaef/tls/monitor-server.crt
       MONITOR_TLS_KEY_FILE: /run/ztaef/tls/monitor-server.key
       MONITOR_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
+      ZT_AEF_AGENT_ID: "${ZT_AEF_AGENT_ID:?Set ZT_AEF_AGENT_ID}"
+      EXPERIENCE_VALIDATOR_URL: https://experience_validator:8096
+      EXPERIENCE_VALIDATOR_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
+      EXPERIENCE_VALIDATOR_TLS_CLIENT_CERT_FILE: /run/ztaef/tls/monitor-self-model-client.crt
+      EXPERIENCE_VALIDATOR_TLS_CLIENT_KEY_FILE: /run/ztaef/tls/monitor-self-model-client.key
     volumes:
       - ./distributed_state.py:/app/distributed_state.py:ro
       - ./runtime_attestation.py:/app/runtime_attestation.py:ro
       - ./production_identity.py:/app/production_identity.py:ro
       - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
+
+  experience_validator:
+    profiles: ["production-trust"]
+    image: ztaef-crypto:local
+    build: .
+    command: ["python", "/app/experience_validation_service.py"]
+    environment:
+      ZT_AEF_AGENT_ID: "${ZT_AEF_AGENT_ID:?Set ZT_AEF_AGENT_ID}"
+      EXPERIENCE_VALIDATOR_ID: "${EXPERIENCE_VALIDATOR_ID:?Set EXPERIENCE_VALIDATOR_ID}"
+      EXPERIENCE_VALIDATOR_KMS_KEY_ID: "${EXPERIENCE_VALIDATOR_KMS_KEY_ID:?Set a dedicated Ed25519 validator KMS key}"
+      SELF_MODEL_DATABASE_URL: "${SELF_MODEL_DATABASE_URL:?Set SELF_MODEL_DATABASE_URL}"
+      EXPERIENCE_MAX_AGE_SECONDS: "${EXPERIENCE_MAX_AGE_SECONDS:-300}"
+      AWS_REGION: "${AWS_REGION:?Set AWS_REGION}"
+      SELF_MODEL_TLS_CERT_FILE: /run/ztaef/tls/self-model-server.crt
+      SELF_MODEL_TLS_KEY_FILE: /run/ztaef/tls/self-model-server.key
+      SELF_MODEL_TLS_CA_FILE: /run/ztaef/tls/identity-ca.crt
+    volumes:
+      - ./experience_validation_service.py:/app/experience_validation_service.py:ro
+      - ./postgres_self_model_store.py:/app/postgres_self_model_store.py:ro
+      - ./production_identity.py:/app/production_identity.py:ro
+      - ./distributed_state.py:/app/distributed_state.py:ro
+      - ./mtls_identity.py:/app/mtls_identity.py:ro
+      - ${ZT_AEF_TLS_DIR:?Set ZT_AEF_TLS_DIR}:/run/ztaef/tls:ro
+    networks: [agent_net, resource_net]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD","python","-c","import socket; s=socket.create_connection(('127.0.0.1',8096),2); s.close()"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
 
   identity_service:
     profiles: ["production-trust"]
