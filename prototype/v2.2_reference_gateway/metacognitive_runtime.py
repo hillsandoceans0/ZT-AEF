@@ -134,6 +134,17 @@ class MetacognitiveEngine:
         uncertainty = min(1.0, float(snapshot["uncertainty"]) +
                           self.uncertainty_step * len(contradictions))
         integrity = snapshot["integrity_state"]
+        if (runtime_integrity is not None and runtime_integrity.get("verified") is True
+                and runtime_integrity.get("compromised") is False
+                and integrity == "UNKNOWN"
+                and not any(item.severity == "CRITICAL" for item in contradictions)):
+            # A fresh independent healthy attestation can resolve UNKNOWN caused
+            # only by missing/unverified evidence. It cannot clear COMPROMISED.
+            integrity = "HEALTHY"
+            anomaly_codes = [code for code in anomaly_codes if code not in {
+                "INDEPENDENT_RUNTIME_INTEGRITY_MISSING",
+                "INDEPENDENT_RUNTIME_INTEGRITY_UNVERIFIED",
+            }]
         if any(item.severity == "CRITICAL" for item in contradictions):
             integrity = "COMPROMISED" if any(
                 item.code == "INDEPENDENT_RUNTIME_COMPROMISE"
