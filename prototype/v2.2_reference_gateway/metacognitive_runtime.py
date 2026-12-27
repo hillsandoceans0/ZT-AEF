@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from runtime_integrity_evidence import RuntimeIntegrityEvidenceError
+
 
 @dataclass(frozen=True)
 class Contradiction:
@@ -29,7 +31,8 @@ class MetacognitiveEngine:
     """Compare predictions and self-beliefs with independently validated evidence."""
 
     def __init__(self, *, confidence_step: float = 0.05,
-                 uncertainty_step: float = 0.05, max_anomalies: int = 64):
+                 uncertainty_step: float = 0.05, max_anomalies: int = 64,
+                 runtime_integrity_verifier=None):
         if not 0 < confidence_step <= 0.25 or not 0 < uncertainty_step <= 0.25:
             raise ValueError("METACOGNITIVE_STEP_OUT_OF_RANGE")
         if type(max_anomalies) is not int or max_anomalies < 1:
@@ -37,11 +40,13 @@ class MetacognitiveEngine:
         self.confidence_step = confidence_step
         self.uncertainty_step = uncertainty_step
         self.max_anomalies = max_anomalies
+        self.runtime_integrity_verifier = runtime_integrity_verifier
 
     def assess(self, snapshot: Mapping[str, Any], *,
                predictions: tuple[Mapping[str, Any], ...] = (),
                validated_experiences: tuple[Mapping[str, Any], ...] = (),
-               runtime_integrity: Mapping[str, Any] | None = None) -> MetacognitiveAssessment:
+               runtime_integrity_envelope: Mapping[str, Any] | None = None,
+               now: int | None = None) -> MetacognitiveAssessment:
         required = {"identity", "observed_at", "goal_digest", "capability_claims",
                     "confidence", "uncertainty", "limitations", "anomalies",
                     "integrity_state", "experience_refs"}
@@ -100,8 +105,30 @@ class MetacognitiveEngine:
                     "the claim is retained pending further evidence.",
                 ))
 
+        runtime_integrity = None
+        integrity_verification_error = None
+        if runtime_integrity_envelope is not None and self.runtime_integrity_verifier is not None:
+            try:
+                runtime_integrity = self.runtime_integrity_verifier.verify(
+                    runtime_integrity_envelope, now=now
+                )
+            except RuntimeIntegrityEvidenceError as exc:
+                integrity_verification_error = str(exc)
+
         if runtime_integrity is None:
+            code = ("INDEPENDENT_RUNTIME_INTEGRITY_MISSING"
+                    if runtime_integrity_envelope is None else
+                    "INDEPENDENT_RUNTIME_INTEGRITY_UNVERIFIED")
+            detail = ("No independently signed runtime-integrity evidence was supplied."
+                      if runtime_integrity_envelope is None else
+                      "Runtime-integrity evidence failed independent signature/policy verification.")
             contradictions.append(Contradiction(
+                code, "CRITICAL", None, detail +
+                (f" ({integrity_verification_error})" if integrity_verification_error else "")
+            ))
+        else:
+            if runtime_integrity.get("verified") is not True:
+                contradictions.append(Contradiction(
                 "INDEPENDENT_RUNTIME_INTEGRITY_MISSING", "CRITICAL", None,
                 "No independently verified runtime-integrity evidence was supplied.",
             ))
@@ -113,16 +140,17 @@ class MetacognitiveEngine:
                     "INDEPENDENT_RUNTIME_INTEGRITY_UNVERIFIED", "CRITICAL", None,
                     "Independent runtime integrity evidence is missing or unverified.",
                 ))
-            elif runtime_integrity.get("compromised") is True:
+            elif runtime_integrity.get("integrity_state") == "COMPROMISED":
                 contradictions.append(Contradiction(
                     "INDEPENDENT_RUNTIME_COMPROMISE", "CRITICAL", None,
-                    "Independent runtime evidence reports compromise.",
+                    "Independently signed runtime evidence reports compromise.",
                 ))
-            elif (snapshot["integrity_state"] == "COMPROMISED"):
+            elif (snapshot["integrity_state"] == "COMPROMISED"
+                  and runtime_integrity.get("integrity_state") == "HEALTHY"):
                 contradictions.append(Contradiction(
                     "SELF_MODEL_INTEGRITY_DISAGREES_WITH_RUNTIME", "HIGH", None,
-                    "The self-model reports compromise while the supplied runtime "
-                    "evidence does not; preserve the discrepancy for review.",
+                    "The self-model reports compromise while independently verified "
+                    "runtime evidence reports healthy; preserve the discrepancy for review.",
                 ))
 
         # Deduplicate stable anomaly codes while preserving prior history.
@@ -142,7 +170,7 @@ class MetacognitiveEngine:
                           self.uncertainty_step * len(new_contradictions))
         integrity = snapshot["integrity_state"]
         if (runtime_integrity is not None and runtime_integrity.get("verified") is True
-                and runtime_integrity.get("compromised") is False
+                and runtime_integrity.get("integrity_state") == "HEALTHY"
                 and integrity == "UNKNOWN"
                 and not any(item.severity == "CRITICAL" for item in contradictions)):
             # A fresh independent healthy attestation can resolve UNKNOWN caused
