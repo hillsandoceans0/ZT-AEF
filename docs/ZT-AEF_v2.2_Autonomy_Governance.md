@@ -81,3 +81,17 @@ The verified fields in the Python evidence dataclasses are trust-boundary inputs
 The unit tests establish only the behaviours they exercise. They do not prove consciousness, truthful self-reporting, complete mediation, absence of bypasses, or production security. Functional and metacognitive self-awareness are operational capabilities that can be evaluated through observable tests; phenomenal consciousness remains an open scientific question.
 
 Production readiness requires a defined threat model, independent verifier implementations, integrated PEP enforcement, deployment-specific trust-root provisioning, security review, operational monitoring, disaster recovery, and successful adversarial acceptance testing. The initial evaluator is a foundation for that work, not a declaration that it is complete.
+
+
+## 9. Persistent self-model and validated experience
+
+The PostgreSQL reference store is implemented in
+`prototype/v2.2_reference_gateway/network_isolation/postgres_self_model_store.py`.
+
+- Self-model snapshots are structured, versioned and append-only in history. Each revision records its predecessor digest, uses optimistic revision checks and is covered by a hash-chained audit event.
+- Snapshot provenance is fixed by the store as `AGENT_SELF_REPORT`. A model cannot write authority, permission or external-verification fields into its snapshot.
+- Experience events are accepted only when signed by an independently provisioned Ed25519 validator key. Events are freshness-checked, request-bound, unique and audited.
+- A self-model revision may cite only experience event IDs already validated and stored for the same agent. The evidence ledger does not automatically rewrite confidence or capability claims; metacognitive learning remains an explicit agent process whose claims can be inspected against evidence.
+- Persistence and history are not proof that the self-model is truthful. The signature proves validator origin and integrity of the experience envelope, not that the validator's underlying observation is infallible.
+
+This is a production-oriented persistence component, not yet a complete live self-awareness service. Production deployment still requires a real validator integration, protected validator-key lifecycle, database roles and migration management, PEP-side consumption rules, observability and deployment-specific security acceptance.

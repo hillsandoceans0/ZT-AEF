@@ -21,6 +21,8 @@ from production_identity import IdentityBoundaryError
 from quarantine_signing import sign_quarantine_command
 from discrepancy_monitor import DiscrepancyMonitor, issue_evidence
 from telemetry_attestation import sign_challenge_request, sign_attested_event
+from postgres_self_model_store import (ExperienceValidationError, ExperienceVerifier, PostgresSelfModelStore, SelfModelConflict, SelfModelStoreError)
+from production_identity import canonical
 
 DSN = os.environ.get("ZT_AEF_TEST_DATABASE_URL")
 
@@ -48,6 +50,11 @@ class PostgresBackendsTests(unittest.TestCase):
             challenge_request_max_age_seconds=30, challenge_rate_limit=2,
         )
         cls.runtime_store = PostgresRuntimeAttestationStore(DSN, challenge_ttl_seconds=30)
+        cls.experience_key = Ed25519PrivateKey.generate()
+        cls.experience_public = cls.experience_key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        cls.self_models = PostgresSelfModelStore(DSN, ExperienceVerifier(
+            {"validator-1": cls.experience_public}, max_age_seconds=300))
 
     def setUp(self):
         import psycopg
@@ -61,6 +68,7 @@ class PostgresBackendsTests(unittest.TestCase):
             db.execute("TRUNCATE ztaef_monitor_evidence,ztaef_monitor_quarantine,ztaef_monitor_containment_outbox,ztaef_monitor_operations CASCADE")
             db.execute("TRUNCATE ztaef_telemetry_challenges,ztaef_telemetry_sequences,ztaef_challenge_request_nonces,ztaef_challenge_rate CASCADE")
             db.execute("TRUNCATE ztaef_runtime_challenges,ztaef_runtime_sequences CASCADE")
+            db.execute("TRUNCATE ztaef_agent_experience,ztaef_self_model_history,ztaef_self_model_current,ztaef_self_model_audit CASCADE")
 
     def test_identity_enrollment_rotation_revocation_and_token_replay(self):
         public = b"i" * 32
@@ -236,6 +244,69 @@ class PostgresBackendsTests(unittest.TestCase):
             results = list(pool.map(write, instances))
         self.assertEqual(results.count("COMMITTED"), 1)
         self.assertEqual(results.count("REPLAY_REJECTED"), 11)
+
+
+    def _signed_experience(self, *, event_id="experience-1", observed_at=200):
+        payload = {"event_id":event_id,"agent_id":"agent-self-1",
+            "operation_id":"operation-self-1","request_digest":"a"*64,
+            "outcome":"SUCCEEDED","observed_at":observed_at,
+            "validator_id":"validator-1","evidence_digest":"b"*64}
+        signature=self.experience_key.sign(canonical(payload))
+        return {**payload,"signature":base64.b64encode(signature).decode("ascii")}
+
+    def _self_snapshot(self, *, refs=()):
+        return {"identity":"agent-self-1","observed_at":200,"goal_digest":"goal-sha256",
+            "capability_claims":["test_execution"],"confidence":0.92,"uncertainty":0.08,
+            "limitations":["cannot deploy production"],"anomalies":[],
+            "integrity_state":"HEALTHY","experience_refs":list(refs)}
+
+    def test_signed_experience_is_verified_and_persisted(self):
+        envelope=self._signed_experience()
+        self.assertEqual(self.self_models.record_experience(envelope,now=201),"experience-1")
+        self.assertEqual(self.self_models.get_experience("agent-self-1")[0]["outcome"],"SUCCEEDED")
+        with self.assertRaisesRegex(ExperienceValidationError,"ALREADY_RECORDED"):
+            self.self_models.record_experience(envelope,now=202)
+        self.assertTrue(self.self_models.verify_audit_chain())
+
+    def test_invalid_or_stale_experience_signature_is_rejected(self):
+        envelope=self._signed_experience()
+        envelope["outcome"]="FAILED"
+        with self.assertRaisesRegex(ExperienceValidationError,"SIGNATURE_INVALID"):
+            self.self_models.record_experience(envelope,now=201)
+        stale=self._signed_experience(event_id="stale-experience",observed_at=100)
+        with self.assertRaisesRegex(ExperienceValidationError,"STALE_OR_FUTURE"):
+            self.self_models.record_experience(stale,now=401)
+
+    def test_self_model_revision_history_and_experience_binding_survive_restart(self):
+        event_id=self.self_models.record_experience(self._signed_experience(),now=201)
+        first=self.self_models.record_snapshot("agent-self-1",self._self_snapshot(refs=[event_id]),expected_revision=0,now=202)
+        self.assertEqual(first["revision"],1)
+        updated=self._self_snapshot(refs=[event_id]); updated["confidence"]=0.95
+        second=self.self_models.record_snapshot("agent-self-1",updated,expected_revision=1,now=203)
+        self.assertEqual(second["revision"],2)
+        restarted=PostgresSelfModelStore(self.dsn,ExperienceVerifier({"validator-1":self.experience_public}))
+        self.assertEqual(restarted.get_current("agent-self-1")["revision"],2)
+        history=restarted.get_history("agent-self-1")
+        self.assertEqual([item["revision"] for item in history],[1,2])
+        self.assertEqual(history[1]["previous_digest"],history[0]["snapshot_digest"])
+        self.assertTrue(restarted.verify_audit_chain())
+
+    def test_self_model_rejects_unvalidated_experience_references(self):
+        with self.assertRaisesRegex(SelfModelStoreError,"UNVALIDATED_EXPERIENCE"):
+            self.self_models.record_snapshot("agent-self-1",self._self_snapshot(refs=["not-validated"]),expected_revision=0,now=202)
+
+    def test_self_model_optimistic_revision_prevents_lost_update(self):
+        self.self_models.record_snapshot("agent-self-1",self._self_snapshot(),expected_revision=0,now=202)
+        with self.assertRaisesRegex(SelfModelConflict,"REVISION_CONFLICT"):
+            self.self_models.record_snapshot("agent-self-1",self._self_snapshot(),expected_revision=0,now=203)
+
+    def test_self_model_cannot_smuggle_authority_fields_or_future_time(self):
+        invalid=self._self_snapshot(); invalid["permissions"]=["deploy"]
+        with self.assertRaisesRegex(SelfModelStoreError,"FIELDS_INVALID"):
+            self.self_models.record_snapshot("agent-self-1",invalid,expected_revision=0,now=202)
+        future=self._self_snapshot(); future["observed_at"]=203
+        with self.assertRaisesRegex(SelfModelStoreError,"TIMESTAMP_INVALID"):
+            self.self_models.record_snapshot("agent-self-1",future,expected_revision=0,now=202)
 
 
 if __name__ == "__main__":
