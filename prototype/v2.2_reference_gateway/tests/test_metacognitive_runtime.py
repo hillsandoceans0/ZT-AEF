@@ -86,6 +86,13 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
         self.assertEqual(result.contradictions[0].code,
                          "INDEPENDENT_RUNTIME_INTEGRITY_MISSING")
 
+    def test_repeated_missing_integrity_evidence_does_not_compound_learning(self):
+        first = self.engine.assess(snapshot())
+        second = self.engine.assess(first.proposed_snapshot)
+        self.assertEqual(first.proposed_snapshot["confidence"], 0.85)
+        self.assertEqual(second.proposed_snapshot["confidence"], 0.85)
+        self.assertEqual(second.proposed_snapshot["uncertainty"], 0.15)
+
     def test_fresh_verified_runtime_can_resolve_unknown_state(self):
         unknown = self.engine.assess(snapshot()).proposed_snapshot
         result = self.engine.assess(
