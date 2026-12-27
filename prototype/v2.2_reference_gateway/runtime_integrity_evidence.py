@@ -121,6 +121,91 @@ class SQLiteRuntimeIntegrityReplayGuard:
             ) from exc
 
 
+class PostgresRuntimeIntegrityReplayGuard:
+    """Shared transactional replay guard for multi-process/multi-host deployments."""
+    def __init__(self, dsn: str):
+        if not isinstance(dsn, str) or not dsn:
+            raise ValueError("RUNTIME_INTEGRITY_REPLAY_DATABASE_REQUIRED")
+        self.dsn = dsn
+        try:
+            import psycopg
+            with psycopg.connect(dsn) as conn:
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS ztaef_runtime_integrity_highwater (
+                        verifier_id TEXT NOT NULL,
+                        agent_id TEXT NOT NULL,
+                        last_sequence BIGINT NOT NULL CHECK(last_sequence > 0),
+                        last_event_id TEXT NOT NULL,
+                        last_evidence_digest TEXT NOT NULL,
+                        updated_at BIGINT NOT NULL,
+                        PRIMARY KEY(verifier_id, agent_id)
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS ztaef_runtime_integrity_events (
+                        verifier_id TEXT NOT NULL,
+                        agent_id TEXT NOT NULL,
+                        event_id TEXT NOT NULL,
+                        sequence_number BIGINT NOT NULL,
+                        evidence_digest TEXT NOT NULL,
+                        accepted_at BIGINT NOT NULL,
+                        PRIMARY KEY(verifier_id, agent_id, event_id),
+                        UNIQUE(verifier_id, agent_id, sequence_number)
+                    )
+                """)
+        except Exception as exc:
+            raise RuntimeIntegrityEvidenceError(
+                "RUNTIME_INTEGRITY_REPLAY_STORE_UNAVAILABLE"
+            ) from exc
+
+    def consume(self, *, verifier_id: str, agent_id: str, event_id: str,
+                sequence_number: int, evidence_digest: str, now: int) -> None:
+        try:
+            import psycopg
+            with psycopg.connect(self.dsn) as conn:
+                # Serialize even the first insert for a verifier/agent pair.
+                lock_key = verifier_id + "|" + agent_id
+                conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                    (lock_key,),
+                )
+                current = conn.execute(
+                    """SELECT last_sequence FROM ztaef_runtime_integrity_highwater
+                       WHERE verifier_id=%s AND agent_id=%s FOR UPDATE""",
+                    (verifier_id, agent_id),
+                ).fetchone()
+                if current is not None and sequence_number <= current[0]:
+                    raise RuntimeIntegrityEvidenceError(
+                        "RUNTIME_INTEGRITY_REPLAY_OR_SEQUENCE_ROLLBACK"
+                    )
+                conn.execute(
+                    """INSERT INTO ztaef_runtime_integrity_events
+                       (verifier_id,agent_id,event_id,sequence_number,evidence_digest,accepted_at)
+                       VALUES(%s,%s,%s,%s,%s,%s)""",
+                    (verifier_id, agent_id, event_id, sequence_number,
+                     evidence_digest, now),
+                )
+                conn.execute(
+                    """INSERT INTO ztaef_runtime_integrity_highwater
+                       (verifier_id,agent_id,last_sequence,last_event_id,
+                        last_evidence_digest,updated_at)
+                       VALUES(%s,%s,%s,%s,%s,%s)
+                       ON CONFLICT(verifier_id,agent_id) DO UPDATE SET
+                         last_sequence=excluded.last_sequence,
+                         last_event_id=excluded.last_event_id,
+                         last_evidence_digest=excluded.last_evidence_digest,
+                         updated_at=excluded.updated_at""",
+                    (verifier_id, agent_id, sequence_number, event_id,
+                     evidence_digest, now),
+                )
+        except RuntimeIntegrityEvidenceError:
+            raise
+        except Exception as exc:
+            raise RuntimeIntegrityEvidenceError(
+                "RUNTIME_INTEGRITY_REPLAY_STORE_UNAVAILABLE"
+            ) from exc
+
+
 class RuntimeIntegrityEvidenceVerifier:
     REQUIRED = {
         "agent_id", "verifier_id", "event_id", "observed_at", "sequence_number",
