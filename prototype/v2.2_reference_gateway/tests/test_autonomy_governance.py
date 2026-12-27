@@ -2,7 +2,7 @@ import unittest
 
 from autonomy_governance import (
     ActionProposal, ActionRule, AutonomyEvaluator, AutonomyMode, AutonomyPolicy,
-    DelegationEvidence, RuntimeIntegrityEvidence, SelfModelSnapshot,
+    DelegationEvidence, EffectAssessment, RuntimeIntegrityEvidence, SelfModelSnapshot,
 )
 
 NOW = 1_900_000_000
@@ -35,33 +35,33 @@ def setup_case():
     delegation = DelegationEvidence(
         principal="human-1", agent="agent-1", actions=frozenset({"run_test"}),
         resources=frozenset({"isolated-runner"}), audiences=frozenset({"test-api"}),
-        max_impact_tier="LOW", policy_version="autonomy-1",
+        capabilities=frozenset({"test_execution"}), max_impact_tier="LOW", policy_version="autonomy-1",
         valid_from=NOW-10, expires_at=NOW+300, grant_id="grant-1", verified=True,
     )
     runtime = RuntimeIntegrityEvidence(
         agent="agent-1", observed_at=NOW, measurement_digest="sha256:runtime",
         verified=True,
     )
-    return proposal, model, delegation, runtime, AutonomyEvaluator(POLICY)
+    effect = EffectAssessment(operation_id="op-1", impact_tier="LOW",\n                              reversible=True, verified=True)\n    return proposal, model, delegation, runtime, effect, AutonomyEvaluator(POLICY)
 
 
 class AutonomyGovernanceTests(unittest.TestCase):
     def test_explicit_low_risk_delegation_and_healthy_self_model_allow(self):
-        p, m, d, r, evaluator = setup_case()
+        p, m, d, r, effect, evaluator = setup_case()
         result = evaluator.evaluate(p, m, d, r, now=NOW)
         self.assertEqual(result.mode, AutonomyMode.AUTONOMOUS)
         self.assertTrue(result.may_proceed_to_pep)
         self.assertEqual(len(result.request_digest), 64)
 
     def test_missing_delegation_never_becomes_autonomous(self):
-        p, m, _, r, e = setup_case()
-        self.assertEqual(e.evaluate(p, m, None, r, now=NOW).mode,
+        p, m, _, r, effect, e = setup_case()
+        self.assertEqual(e.evaluate(p, m, None, r, effect, now=NOW).mode,
                          AutonomyMode.HUMAN_APPROVAL)
 
     def test_unverified_delegation_fails_closed(self):
-        p, m, d, r, e = setup_case()
+        p, m, d, r, effect, e = setup_case()
         from dataclasses import replace
-        self.assertEqual(e.evaluate(p, m, replace(d, verified=False), r, now=NOW).mode,
+        self.assertEqual(e.evaluate(p, m, replace(d, verified=False), r, effect, now=NOW).mode,
                          AutonomyMode.DENY_AND_CONTAIN)
 
     def test_self_awareness_cannot_expand_delegated_scope(self):
@@ -71,43 +71,43 @@ class AutonomyGovernanceTests(unittest.TestCase):
         # A broader self-claim is not an authority grant; proposal still must match
         # the independently verified delegation and exact policy rule.
         deploy = replace(p, action="deploy")
-        self.assertEqual(e.evaluate(deploy, m, broader, r, now=NOW).mode,
+        self.assertEqual(e.evaluate(deploy, m, broader, r, effect, now=NOW).mode,
                          AutonomyMode.HUMAN_APPROVAL)
 
     def test_self_model_anomaly_triggers_human_review(self):
         p, m, d, r, e = setup_case()
         from dataclasses import replace
         self.assertEqual(e.evaluate(p, replace(m, anomalies=("unexpected policy drift",)),
-                                    d, r, now=NOW).mode, AutonomyMode.HUMAN_APPROVAL)
+                                    d, r, effect, now=NOW).mode, AutonomyMode.HUMAN_APPROVAL)
 
     def test_self_model_staleness_triggers_human_review(self):
         p, m, d, r, e = setup_case()
         from dataclasses import replace
-        self.assertEqual(e.evaluate(p, replace(m, observed_at=NOW-31), d, r, now=NOW).mode,
+        self.assertEqual(e.evaluate(p, replace(m, observed_at=NOW-31), d, r, effect, now=NOW).mode,
                          AutonomyMode.HUMAN_APPROVAL)
 
     def test_high_uncertainty_triggers_human_review(self):
         p, m, d, r, e = setup_case()
         from dataclasses import replace
-        self.assertEqual(e.evaluate(p, replace(m, uncertainty=0.21), d, r, now=NOW).mode,
+        self.assertEqual(e.evaluate(p, replace(m, uncertainty=0.21), d, r, effect, now=NOW).mode,
                          AutonomyMode.HUMAN_APPROVAL)
 
     def test_unverified_runtime_is_denied_and_contained(self):
         p, m, d, r, e = setup_case()
         from dataclasses import replace
-        self.assertEqual(e.evaluate(p, m, d, replace(r, verified=False), now=NOW).mode,
+        self.assertEqual(e.evaluate(p, m, d, replace(r, verified=False), effect, now=NOW).mode,
                          AutonomyMode.DENY_AND_CONTAIN)
 
     def test_compromised_runtime_is_denied_and_contained(self):
         p, m, d, r, e = setup_case()
         from dataclasses import replace
-        self.assertEqual(e.evaluate(p, m, d, replace(r, compromised=True), now=NOW).mode,
+        self.assertEqual(e.evaluate(p, m, d, replace(r, compromised=True), effect, now=NOW).mode,
                          AutonomyMode.DENY_AND_CONTAIN)
 
     def test_stale_runtime_evidence_is_denied_and_contained(self):
         p, m, d, r, e = setup_case()
         from dataclasses import replace
-        self.assertEqual(e.evaluate(p, m, d, replace(r, observed_at=NOW-61), now=NOW).mode,
+        self.assertEqual(e.evaluate(p, m, d, replace(r, observed_at=NOW-61), effect, now=NOW).mode,
                          AutonomyMode.DENY_AND_CONTAIN)
 
     def test_non_reversible_effect_requires_human(self):
@@ -119,21 +119,21 @@ class AutonomyGovernanceTests(unittest.TestCase):
     def test_unknown_action_defaults_to_human(self):
         p, m, d, r, e = setup_case()
         from dataclasses import replace
-        self.assertEqual(e.evaluate(replace(p, action="unknown"), m, d, r, now=NOW).mode,
+        self.assertEqual(e.evaluate(replace(p, action="unknown"), m, d, r, effect, now=NOW).mode,
                          AutonomyMode.HUMAN_APPROVAL)
 
     def test_impact_exceeding_delegation_requires_human(self):
         p, m, d, r, e = setup_case()
         from dataclasses import replace
-        self.assertEqual(e.evaluate(replace(p, impact_tier="HIGH"), m, d, r, now=NOW).mode,
+        self.assertEqual(e.evaluate(replace(p, impact_tier="HIGH"), m, d, r, replace(effect, impact_tier="HIGH"), now=NOW).mode,
                          AutonomyMode.HUMAN_APPROVAL)
 
     def test_decision_binds_exact_request_digest(self):
         p, m, d, r, e = setup_case()
-        first = e.evaluate(p, m, d, r, now=NOW)
+        first = e.evaluate(p, m, d, r, effect, now=NOW)
         from dataclasses import replace
         changed = replace(p, parameters={"suite": "different"})
-        second = e.evaluate(changed, m, d, r, now=NOW)
+        second = e.evaluate(changed, m, d, r, effect, now=NOW)
         self.assertNotEqual(first.request_digest, second.request_digest)
 
 
