@@ -33,7 +33,7 @@ Unknown actions, resources, audiences, impact tiers, or policy versions never de
 An autonomous preflight decision requires all of the following:
 
 - a unique, canonical action proposal with exact parameters, context, principal, agent, resource, audience, operation ID, impact tier, and goal digest;
-- independently verified, current delegation matching the principal and agent;
+- independently verified, current delegation matching the principal and agent, including the required capability scope;
 - explicit action, resource, and audience scope in that delegation;
 - an exact policy rule for the action/resource/audience tuple;
 - impact no greater than both the delegation and action-rule ceilings;
@@ -41,7 +41,7 @@ An autonomous preflight decision requires all of the following:
 - a fresh self-model matching the agent and goal digest;
 - no self-reported anomaly, excessive uncertainty, or insufficient confidence;
 - required capability reported by the self-model and independently permitted by delegation;
-- reversibility established where the policy requires it.
+- an independently verified effect assessment bound to the operation ID and impact tier, with reversibility established where the policy requires it.
 
 The evaluator is deterministic and fail-closed. Self-awareness can cause a veto or escalation, but cannot increase the delegation scope or impact ceiling.
 
