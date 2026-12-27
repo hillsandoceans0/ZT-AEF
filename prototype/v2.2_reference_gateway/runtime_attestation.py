@@ -92,7 +92,7 @@ class RuntimeAttestationVerifier:
             "measurement_digest":payload["measurement_digest"],
             "event_log_digest":payload["event_log_digest"],"hardware_root_id":root,
             "attestation_key_fingerprint":ak,"sequence_number":payload["sequence_number"],
-            "verified_at":now}
+            "compromised":claims.get("compromised") is True,"verified_at":now}
 
 
 
