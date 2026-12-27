@@ -58,7 +58,7 @@ def signed_experience(body: dict, *, now: int) -> dict:
     if type(body["observed_at"]) is not int or body["observed_at"] > now:
         raise ValueError("EXPERIENCE_TIMESTAMP_INVALID")
     payload = {
-        "event_id": str(uuid.uuid4()),
+        "event_id": str(uuid.uuid5(uuid.NAMESPACE_URL, "ztaef:" + AGENT_ID + ":" + body["operation_id"] + ":" + body["request_digest"])),
         "agent_id": AGENT_ID,
         "operation_id": body["operation_id"],
         "request_digest": body["request_digest"],
@@ -95,8 +95,19 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/experience/validate":
                 require_peer_identity(self, "monitor")
                 envelope = signed_experience(self.read_json(), now=int(time.time()))
-                event_id = STORE.record_experience(envelope, now=int(time.time()))
-                self.send_json(201, {"event_id": event_id, "status": "VALIDATED"})
+                try:
+                    event_id = STORE.record_experience(envelope, now=int(time.time()))
+                except Exception as exc:
+                    # The unique agent/operation/digest/validator constraint makes
+                    # monitor retries idempotent. Return the already stored event.
+                    existing = next((item for item in STORE.get_experience(AGENT_ID, 1000)
+                                     if item["operation_id"] == envelope["operation_id"]
+                                     and item["request_digest"] == envelope["request_digest"]
+                                     and item["validator_id"] == VALIDATOR_ID), None)
+                    if existing is None:
+                        raise
+                    event_id = existing["event_id"]
+                self.send_json(200, {"event_id": event_id, "status": "VALIDATED"})
                 return
             if self.path == "/self-model/snapshot":
                 require_peer_identity(self, "agent")
