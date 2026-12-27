@@ -66,3 +66,12 @@ This is an explicit trust-boundary result, not a test failure: a signature prove
 `telemetry_attestation.py` adds a separate verifier using per-source Ed25519 public keys, monitor-issued one-time nonces bound to source and operation ID, timestamp freshness checks, and durable per-source monotonic sequence numbers. The verifier atomically consumes the challenge and advances the source sequence in SQLite, so replayed challenges, sequence rollback, cross-source challenge substitution, cross-operation substitution, stale events, and payload tampering are rejected. The sequence and nonce state survives verifier restart when the same database is retained.
 
 Nine tests cover valid use, one-time challenge consumption, sequence rollback, restart persistence, challenge/source/operation binding, challenge expiry, stale timestamps, tampering, and the explicit negative boundary that a holder of a compromised source private key can still sign a fresh false event. This is cryptographic source authentication plus freshness/replay resistance, **not hardware attestation or proof of truthful measurement**. The verifier is an independently testable prototype component; it is not yet wired into the live Docker event-ingestion path. Production integration still needs independent key provisioning/custody, source-to-key identity binding, secure challenge delivery, hardware-backed attestation where appropriate, and a defined recovery/rotation protocol.
+
+
+## Self-aware autonomy governance
+
+The initial v2.2 autonomy evaluator is implemented in [autonomy_governance.py](autonomy_governance.py), with adversarial boundary tests in [test_autonomy_governance.py](tests/test_autonomy_governance.py) and the design contract in [the autonomy governance specification](../../docs/ZT-AEF_v2.2_Autonomy_Governance.md).
+
+The evaluator distinguishes untrusted agent self-model reports from independently verified runtime integrity, delegation, and effect assessment. It defaults unknown actions to human approval, denies and contains invalid runtime/delegation evidence, and never treats confidence or self-reported capability as permission. An AUTONOMOUS result only permits progression to the independent PEP; it does not execute an action or bypass resource-side authorization.
+
+This is an initial executable policy boundary, not yet wired into the live gateway execution path. Production activation remains blocked until independent evidence adapters, signed delegation/policy distribution, PEP integration, and deployment-specific acceptance tests are complete.
