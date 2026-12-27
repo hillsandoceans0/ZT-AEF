@@ -369,11 +369,11 @@ class DurableMonitorStore:
             next_attempt = now if result == "VALIDATED" else now + delay
             where = "operation_id=? AND delivered_at IS NULL AND dead_lettered_at IS NULL"
             params = [attempts, now, result, result, now, next_attempt,
-                      dead_lettered, None if result == "VALIDATED" else result]
+                      dead_lettered, None if result == "VALIDATED" else result,
+                      operation_id]
             if worker_id is not None:
                 where += " AND lease_owner=?"
                 params.append(worker_id)
-            params.append(operation_id)
             db.execute(
                 f"""UPDATE monitor_experience_outbox SET attempts=?,
                     last_attempt_at=?,last_result=?,
