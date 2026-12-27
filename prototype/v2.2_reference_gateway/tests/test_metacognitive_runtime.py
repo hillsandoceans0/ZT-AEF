@@ -51,6 +51,22 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
         self.assertEqual(result.proposed_snapshot["experience_refs"], ["event-1"])
         self.assertEqual(result.proposed_snapshot["integrity_state"], "DEGRADED")
 
+    def test_previously_consumed_experience_is_not_learned_twice(self):
+        first = self.engine.assess(
+            snapshot(),
+            predictions=({"operation_id": "op-1", "expected_outcome": "SUCCEEDED"},),
+            validated_experiences=(experience(),),
+            runtime_integrity={"verified": True, "compromised": False},
+        )
+        second = self.engine.assess(
+            first.proposed_snapshot,
+            predictions=({"operation_id": "op-1", "expected_outcome": "SUCCEEDED"},),
+            validated_experiences=(experience(),),
+            runtime_integrity={"verified": True, "compromised": False},
+        )
+        self.assertEqual(second.contradictions, ())
+        self.assertEqual(second.proposed_snapshot["confidence"], 0.85)
+
     def test_independent_runtime_compromise_is_critical(self):
         result = self.engine.assess(
             snapshot(), runtime_integrity={"verified": True, "compromised": True})
