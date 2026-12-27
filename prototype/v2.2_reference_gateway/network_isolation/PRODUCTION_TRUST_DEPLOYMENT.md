@@ -60,7 +60,7 @@ After provisioning the OIDC clients, KMS keys, IAM roles, mTLS certificates, ext
 
 ```bash
 docker compose -f compose.yaml -f compose.production-trust.yaml \
-  --profile production-trust up -d monitor resource gateway
+  --profile production-trust up -d experience_validator monitor resource gateway
 ```
 
 The profile replaces the gateway's authority URL and the resource's issuer public key and switches identity/approval/resource/counter state to PostgreSQL. It does not start a database; provide TLS-verified `IDENTITY_DATABASE_URL` and `RESOURCE_DATABASE_URL` values for separate restricted roles. The fixture approval harness is not used for this production-trust path. Submit an approval from an authenticated human client before attempting an operation.
