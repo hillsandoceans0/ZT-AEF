@@ -26,6 +26,9 @@ from production_identity import AwsKmsEd25519Provider, canonical
 AGENT_ID = os.environ["ZT_AEF_AGENT_ID"]
 VALIDATOR_ID = os.environ["EXPERIENCE_VALIDATOR_ID"]
 KMS_KEY_ID = os.environ["EXPERIENCE_VALIDATOR_KMS_KEY_ID"]
+APPROVAL_ISSUER_KMS_KEY_ID = os.environ["ISSUER_KMS_KEY_ID"]
+if KMS_KEY_ID == APPROVAL_ISSUER_KMS_KEY_ID:
+    raise RuntimeError("EXPERIENCE_VALIDATOR_REQUIRES_DISTINCT_KMS_KEY")
 DB = os.environ["SELF_MODEL_DATABASE_URL"]
 KMS = AwsKmsEd25519Provider.from_default_aws_credentials(os.environ.get("AWS_REGION"))
 PUBLIC_KEY = KMS.public_key(KMS_KEY_ID)
