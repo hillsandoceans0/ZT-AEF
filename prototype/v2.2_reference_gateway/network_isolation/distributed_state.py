@@ -800,6 +800,14 @@ class PostgresDurableMonitorStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def latest_resource_evidence(self, operation_id):
+        with _connect(self.dsn) as conn:
+            row = conn.execute(
+                "SELECT event_json FROM ztaef_monitor_evidence WHERE operation_id=%s "
+                "AND source='resource' ORDER BY id DESC LIMIT 1", (operation_id,)
+            ).fetchone()
+        return Evidence(**json.loads(row["event_json"])) if row else None
+
     def status(self, operation_id):
         with _connect(self.dsn) as conn:
             op = conn.execute(
