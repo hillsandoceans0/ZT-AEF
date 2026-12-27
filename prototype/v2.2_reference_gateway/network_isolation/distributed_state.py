@@ -898,6 +898,8 @@ class PostgresDurableMonitorStore:
             if worker_id is not None:
                 query += " AND lease_owner=%s AND lease_until>%s"
                 params.extend((worker_id, now))
+            else:
+                query += " AND lease_owner IS NULL"
             conn.execute(query,tuple(params))
         return self.experience_validation_status(operation_id)
 
