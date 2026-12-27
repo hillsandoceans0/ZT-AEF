@@ -1,14 +1,15 @@
 """Verify independently signed runtime-integrity decisions before metacognitive use.
 
-This verifies an attestation-service decision, not a raw agent claim. The service
-must itself verify a hardware quote, challenge binding, event log and measurement
-policy before signing this envelope with a dedicated Ed25519 key.
+A valid signature is necessary but not sufficient: every accepted envelope must
+also pass a durable, atomic replay guard. If replay state is unavailable, evidence
+verification fails closed.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
 import json
+import sqlite3
 import time
 from typing import Mapping
 
@@ -25,6 +26,101 @@ class RuntimeIntegrityEvidenceError(PermissionError):
     pass
 
 
+class SQLiteRuntimeIntegrityReplayGuard:
+    """Durable single-host replay guard using SQLite's serialized write lock.
+
+    Use a persistent local volume with restrictive filesystem permissions.
+    For multi-host deployments, replace this with a shared transactional store.
+    """
+    def __init__(self, database_path: str, *, timeout: float = 5.0):
+        if not isinstance(database_path, str) or not database_path:
+            raise ValueError("RUNTIME_INTEGRITY_REPLAY_STORE_PATH_REQUIRED")
+        self.database_path = database_path
+        self.timeout = timeout
+        try:
+            with self._connect() as conn:
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA synchronous=FULL")
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS ztaef_runtime_integrity_highwater (
+                        verifier_id TEXT NOT NULL,
+                        agent_id TEXT NOT NULL,
+                        last_sequence INTEGER NOT NULL CHECK(last_sequence > 0),
+                        last_event_id TEXT NOT NULL,
+                        last_evidence_digest TEXT NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        PRIMARY KEY(verifier_id, agent_id)
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS ztaef_runtime_integrity_events (
+                        verifier_id TEXT NOT NULL,
+                        agent_id TEXT NOT NULL,
+                        event_id TEXT NOT NULL,
+                        sequence_number INTEGER NOT NULL,
+                        evidence_digest TEXT NOT NULL,
+                        accepted_at INTEGER NOT NULL,
+                        PRIMARY KEY(verifier_id, agent_id, event_id),
+                        UNIQUE(verifier_id, agent_id, sequence_number)
+                    )
+                """)
+        except Exception as exc:
+            raise RuntimeIntegrityEvidenceError(
+                "RUNTIME_INTEGRITY_REPLAY_STORE_UNAVAILABLE"
+            ) from exc
+
+    def _connect(self):
+        conn = sqlite3.connect(
+            self.database_path, timeout=self.timeout, isolation_level=None
+        )
+        conn.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
+        conn.execute("PRAGMA synchronous=FULL")
+        return conn
+
+    def consume(self, *, verifier_id: str, agent_id: str, event_id: str,
+                sequence_number: int, evidence_digest: str, now: int) -> None:
+        """Atomically accept a strictly increasing sequence exactly once."""
+        try:
+            with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                current = conn.execute(
+                    """SELECT last_sequence FROM ztaef_runtime_integrity_highwater
+                       WHERE verifier_id=? AND agent_id=?""",
+                    (verifier_id, agent_id),
+                ).fetchone()
+                if current is not None and sequence_number <= current[0]:
+                    raise RuntimeIntegrityEvidenceError(
+                        "RUNTIME_INTEGRITY_REPLAY_OR_SEQUENCE_ROLLBACK"
+                    )
+                conn.execute(
+                    """INSERT INTO ztaef_runtime_integrity_events
+                       (verifier_id,agent_id,event_id,sequence_number,evidence_digest,accepted_at)
+                       VALUES(?,?,?,?,?,?)""",
+                    (verifier_id, agent_id, event_id, sequence_number,
+                     evidence_digest, now),
+                )
+                conn.execute(
+                    """INSERT INTO ztaef_runtime_integrity_highwater
+                       (verifier_id,agent_id,last_sequence,last_event_id,
+                        last_evidence_digest,updated_at)
+                       VALUES(?,?,?,?,?,?)
+                       ON CONFLICT(verifier_id,agent_id) DO UPDATE SET
+                         last_sequence=excluded.last_sequence,
+                         last_event_id=excluded.last_event_id,
+                         last_evidence_digest=excluded.last_evidence_digest,
+                         updated_at=excluded.updated_at""",
+                    (verifier_id, agent_id, sequence_number, event_id,
+                     evidence_digest, now),
+                )
+                conn.commit()
+        except RuntimeIntegrityEvidenceError:
+            raise
+        except Exception as exc:
+            raise RuntimeIntegrityEvidenceError(
+                "RUNTIME_INTEGRITY_REPLAY_STORE_UNAVAILABLE"
+            ) from exc
+
+
 class RuntimeIntegrityEvidenceVerifier:
     REQUIRED = {
         "agent_id", "verifier_id", "event_id", "observed_at", "sequence_number",
@@ -33,9 +129,11 @@ class RuntimeIntegrityEvidenceVerifier:
     }
 
     def __init__(self, trusted_verifier_keys: Mapping[str, bytes], *,
-                 expected_agent_id: str, max_age_seconds: int = 60,
-                 clock=time.time):
-        if not trusted_verifier_keys or not expected_agent_id or max_age_seconds < 1:
+                 expected_agent_id: str, replay_guard: SQLiteRuntimeIntegrityReplayGuard,
+                 max_age_seconds: int = 60, clock=time.time):
+        if (not trusted_verifier_keys or not expected_agent_id
+                or type(max_age_seconds) is not int or max_age_seconds < 1
+                or replay_guard is None or not callable(getattr(replay_guard, "consume", None))):
             raise ValueError("RUNTIME_INTEGRITY_TRUST_POLICY_INVALID")
         self.keys = {}
         for verifier_id, raw_key in trusted_verifier_keys.items():
@@ -45,6 +143,7 @@ class RuntimeIntegrityEvidenceVerifier:
                 raise ValueError("RUNTIME_INTEGRITY_PUBLIC_KEY_INVALID")
             self.keys[verifier_id] = Ed25519PublicKey.from_public_bytes(raw_key)
         self.expected_agent_id = expected_agent_id
+        self.replay_guard = replay_guard
         self.max_age_seconds = max_age_seconds
         self.clock = clock
 
@@ -83,6 +182,13 @@ class RuntimeIntegrityEvidenceVerifier:
         except (ValueError, InvalidSignature) as exc:
             raise RuntimeIntegrityEvidenceError("RUNTIME_INTEGRITY_SIGNATURE_INVALID") from exc
         digest = hashlib.sha256(canonical(dict(payload))).hexdigest()
+        # Consume only after all cryptographic and policy checks pass. A replay
+        # or unavailable store raises and is never converted into verified data.
+        self.replay_guard.consume(
+            verifier_id=verifier_id, agent_id=self.expected_agent_id,
+            event_id=payload["event_id"], sequence_number=payload["sequence_number"],
+            evidence_digest=digest, now=now,
+        )
         return {
             "verified": True,
             "compromised": payload["integrity_state"] == "COMPROMISED",
