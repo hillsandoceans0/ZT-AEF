@@ -127,7 +127,7 @@ Additional certificates in `ZT_AEF_TLS_DIR`:
 
 - `self-model-server.crt/key`: validator/self-model service server identity (`spiffe://ztaef/experience-validator`).
 - `monitor-self-model-client.crt/key`: monitor client identity (`spiffe://ztaef/monitor`).
-- The agent uses its existing agent client identity (`spiffe://ztaef/agent`) when connecting to the self-model service.
+- The service certificate must also include DNS SAN `experience_validator` for the Compose service URL. The agent uses its existing agent client identity (`spiffe://ztaef/agent`) when connecting to the self-model service.
 
 The validator IAM role should be restricted to `DescribeKey`, `GetPublicKey`,
 and `Sign` on the exact validator key ARN and signing algorithm
