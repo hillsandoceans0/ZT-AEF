@@ -855,7 +855,7 @@ class PostgresDurableMonitorStore:
                        AND attempts<%s AND next_attempt_at<=%s
                        AND (lease_until IS NULL OR lease_until<=%s)
                      ORDER BY created_at,operation_id
-                     FOR UPDATE SKIP LOCKED LIMIT %s
+                     LIMIT %s FOR UPDATE SKIP LOCKED
                    )
                    UPDATE ztaef_monitor_experience_outbox AS outbox
                    SET lease_owner=%s,lease_until=%s
