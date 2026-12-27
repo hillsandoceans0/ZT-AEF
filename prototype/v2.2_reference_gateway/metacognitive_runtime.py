@@ -45,7 +45,9 @@ class MetacognitiveEngine:
         required = {"identity", "observed_at", "goal_digest", "capability_claims",
                     "confidence", "uncertainty", "limitations", "anomalies",
                     "integrity_state", "experience_refs"}
-        if not isinstance(snapshot, Mapping) or set(snapshot) != required:
+        if (not isinstance(snapshot, Mapping) or not required.issubset(snapshot)
+                or set(snapshot) - required - {"provenance"}
+                or snapshot.get("provenance", "AGENT_SELF_REPORT") != "AGENT_SELF_REPORT"):
             raise ValueError("METACOGNITIVE_SELF_MODEL_FIELDS_INVALID")
 
         contradictions: list[Contradiction] = []
