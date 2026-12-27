@@ -896,8 +896,8 @@ class PostgresDurableMonitorStore:
             params=[attempts,now,result,result,now,next_attempt,dead_lettered,
                     None if result=="VALIDATED" else result,operation_id]
             if worker_id is not None:
-                query += " AND lease_owner=%s"
-                params.append(worker_id)
+                query += " AND lease_owner=%s AND lease_until>%s"
+                params.extend((worker_id, now))
             conn.execute(query,tuple(params))
         return self.experience_validation_status(operation_id)
 
