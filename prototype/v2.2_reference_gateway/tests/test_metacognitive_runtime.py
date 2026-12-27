@@ -107,6 +107,21 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
         self.assertEqual(result.contradictions[0].code,
                          "INDEPENDENT_RUNTIME_INTEGRITY_UNVERIFIED")
 
+    def test_caller_supplied_integrity_mapping_is_not_accepted_as_proof(self):
+        unconfigured = MetacognitiveEngine()
+        result = unconfigured.assess(
+            snapshot(),
+            runtime_integrity_envelope={
+                "verified": True, "compromised": False,
+                "integrity_state": "HEALTHY",
+            },
+        )
+        self.assertEqual(result.proposed_snapshot["integrity_state"], "UNKNOWN")
+        self.assertEqual(
+            result.contradictions[0].code,
+            "INDEPENDENT_RUNTIME_INTEGRITY_UNVERIFIED",
+        )
+
     def test_missing_runtime_integrity_is_unknown_not_healthy(self):
         result = self.engine.assess(snapshot())
         self.assertEqual(result.proposed_snapshot["integrity_state"], "UNKNOWN")
