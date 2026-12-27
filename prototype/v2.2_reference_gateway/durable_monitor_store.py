@@ -88,8 +88,6 @@ class DurableMonitorStore:
                     dead_lettered_at INTEGER,
                     last_error TEXT
                 );
-                CREATE INDEX IF NOT EXISTS idx_experience_pending
-                    ON monitor_experience_outbox(delivered_at, dead_lettered_at, next_attempt_at, lease_until, created_at);
             """)
             columns = {row["name"] for row in db.execute(
                 "PRAGMA table_info(monitor_experience_outbox)"
