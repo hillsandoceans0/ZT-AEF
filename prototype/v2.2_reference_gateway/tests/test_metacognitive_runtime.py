@@ -91,7 +91,7 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
         second = self.engine.assess(first.proposed_snapshot)
         self.assertEqual(first.proposed_snapshot["confidence"], 0.85)
         self.assertEqual(second.proposed_snapshot["confidence"], 0.85)
-        self.assertEqual(second.proposed_snapshot["uncertainty"], 0.15)
+        self.assertAlmostEqual(second.proposed_snapshot["uncertainty"], 0.15)
 
     def test_fresh_verified_runtime_can_resolve_unknown_state(self):
         unknown = self.engine.assess(snapshot()).proposed_snapshot
