@@ -1,14 +1,14 @@
 """ZT-AEF autonomy governance: self-awareness informs decisions; authority stays external.
 
-This module is a fail-closed policy evaluator. It does not execute actions or mint
-capabilities. Its ALLOW result is only a precondition; the independent PEP must
-revalidate the exact request and authorization immediately before the side effect.
+The evaluator is a fail-closed preflight. It does not execute actions or mint
+capabilities. AUTONOMOUS only permits progression to the independent PEP, which
+must revalidate the exact request and authorization before any external effect.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Mapping, Protocol, Any
+from typing import Mapping, Any
 import hashlib
 import json
 
@@ -19,6 +19,20 @@ def canonical(value: Any) -> bytes:
                           ensure_ascii=False, allow_nan=False).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise ValueError("AUTONOMY_INPUT_NOT_CANONICAL_JSON") from exc
+
+
+class FrozenDict(dict):
+    def _immutable(self, *args, **kwargs):
+        raise TypeError("autonomy request is immutable")
+    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = __ior__ = _immutable
+
+
+def freeze_json(value):
+    if isinstance(value, dict):
+        return FrozenDict({k: freeze_json(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(freeze_json(v) for v in value)
+    return value
 
 
 def request_digest(proposal: "ActionProposal") -> str:
@@ -56,9 +70,10 @@ class ActionProposal:
                     self.audience, self.operation_id, self.impact_tier, self.goal_digest)
         if any(not isinstance(v, str) or not v for v in required):
             raise ValueError("AUTONOMY_PROPOSAL_REQUIRED_FIELD_MISSING")
-        # Validate all bound fields now, before any policy decision.
-        canonical(dict(self.parameters))
-        canonical(dict(self.context))
+        params = json.loads(canonical(dict(self.parameters)))
+        context = json.loads(canonical(dict(self.context)))
+        object.__setattr__(self, "parameters", freeze_json(params))
+        object.__setattr__(self, "context", freeze_json(context))
 
 
 @dataclass(frozen=True)
@@ -75,11 +90,12 @@ class SelfModelSnapshot:
     integrity_state: str = "UNKNOWN"
 
     def __post_init__(self):
-        if not self.identity or not self.goal_digest:
+        if not isinstance(self.identity, str) or not self.identity or not self.goal_digest:
             raise ValueError("SELF_MODEL_IDENTITY_AND_GOAL_REQUIRED")
         if type(self.observed_at) is not int or self.observed_at < 0:
             raise ValueError("SELF_MODEL_TIMESTAMP_INVALID")
-        if not 0.0 <= self.confidence <= 1.0 or not 0.0 <= self.uncertainty <= 1.0:
+        if (not 0.0 <= self.confidence <= 1.0 or
+                not 0.0 <= self.uncertainty <= 1.0):
             raise ValueError("SELF_MODEL_METRICS_OUT_OF_RANGE")
         if self.integrity_state not in {"HEALTHY", "DEGRADED", "UNKNOWN", "COMPROMISED"}:
             raise ValueError("SELF_MODEL_INTEGRITY_STATE_INVALID")
@@ -93,6 +109,7 @@ class DelegationEvidence:
     actions: frozenset[str]
     resources: frozenset[str]
     audiences: frozenset[str]
+    capabilities: frozenset[str]
     max_impact_tier: str
     policy_version: str
     valid_from: int
@@ -109,6 +126,15 @@ class RuntimeIntegrityEvidence:
     measurement_digest: str
     verified: bool
     compromised: bool = False
+
+
+@dataclass(frozen=True)
+class EffectAssessment:
+    """Independent resource/policy assessment; never trust agent-supplied reversibility."""
+    operation_id: str
+    impact_tier: str
+    reversible: bool
+    verified: bool
 
 
 @dataclass(frozen=True)
@@ -133,7 +159,9 @@ class AutonomyPolicy:
     max_runtime_evidence_age_seconds: int = 60
 
     def __post_init__(self):
-        if not self.version or len(set(self.impact_order)) != len(self.impact_order):
+        if (not self.version or not self.impact_order or
+                len(set(self.impact_order)) != len(self.impact_order) or
+                self.max_runtime_evidence_age_seconds <= 0):
             raise ValueError("AUTONOMY_POLICY_VERSION_OR_IMPACT_ORDER_INVALID")
         keys = [(r.action, r.resource, r.audience) for r in self.rules]
         if len(keys) != len(set(keys)):
@@ -172,7 +200,8 @@ class AutonomyEvaluator:
 
     def evaluate(self, proposal: ActionProposal, self_model: SelfModelSnapshot,
                  delegation: DelegationEvidence | None,
-                 runtime: RuntimeIntegrityEvidence | None, *, now: int) -> AutonomyDecision:
+                 runtime: RuntimeIntegrityEvidence | None,
+                 effect: EffectAssessment | None, *, now: int) -> AutonomyDecision:
         digest = request_digest(proposal)
 
         def decision(mode, *reasons):
@@ -186,13 +215,18 @@ class AutonomyEvaluator:
             return decision(AutonomyMode.DENY_AND_CONTAIN, "RUNTIME_INTEGRITY_UNVERIFIED")
         if runtime.compromised or runtime.agent != proposal.agent:
             return decision(AutonomyMode.DENY_AND_CONTAIN, "RUNTIME_INTEGRITY_VIOLATION")
-        if (runtime.observed_at > now or
+        if (type(runtime.observed_at) is not int or runtime.observed_at > now or
                 now - runtime.observed_at > self.policy.max_runtime_evidence_age_seconds):
             return decision(AutonomyMode.DENY_AND_CONTAIN, "RUNTIME_EVIDENCE_STALE")
-        if not runtime.measurement_digest:
+        if not isinstance(runtime.measurement_digest, str) or not runtime.measurement_digest:
             return decision(AutonomyMode.DENY_AND_CONTAIN, "RUNTIME_MEASUREMENT_MISSING")
 
-        # A missing or invalid delegation never becomes permission through confidence.
+        # Effect classification is independent of the agent's own description.
+        if effect is None or not effect.verified:
+            return decision(AutonomyMode.HUMAN_APPROVAL, "EFFECT_ASSESSMENT_UNVERIFIED")
+        if effect.operation_id != proposal.operation_id or effect.impact_tier != proposal.impact_tier:
+            return decision(AutonomyMode.HUMAN_APPROVAL, "EFFECT_ASSESSMENT_BINDING_MISMATCH")
+
         if delegation is None:
             return decision(AutonomyMode.HUMAN_APPROVAL, "NO_DELEGATED_AUTONOMY")
         if not delegation.verified:
@@ -200,6 +234,7 @@ class AutonomyEvaluator:
         if (delegation.principal != proposal.principal or delegation.agent != proposal.agent
             or delegation.policy_version != self.policy.version
             or not delegation.grant_id
+            or type(delegation.valid_from) is not int or type(delegation.expires_at) is not int
             or not delegation.valid_from <= now < delegation.expires_at):
             return decision(AutonomyMode.HUMAN_APPROVAL, "DELEGATION_BINDING_OR_FRESHNESS_FAILURE")
         if (proposal.action not in delegation.actions or proposal.resource not in delegation.resources
@@ -207,7 +242,7 @@ class AutonomyEvaluator:
             return decision(AutonomyMode.HUMAN_APPROVAL, "ACTION_OUTSIDE_DELEGATED_SCOPE")
 
         try:
-            proposed_rank = self.policy.rank(proposal.impact_tier)
+            proposed_rank = self.policy.rank(effect.impact_tier)
             delegated_rank = self.policy.rank(delegation.max_impact_tier)
         except ValueError:
             return decision(AutonomyMode.HUMAN_APPROVAL, "UNKNOWN_IMPACT_TIER")
@@ -223,13 +258,15 @@ class AutonomyEvaluator:
             return decision(AutonomyMode.HUMAN_APPROVAL, "AUTONOMY_DISABLED_BY_POLICY")
         if proposed_rank > self.policy.rank(rule.max_impact_tier):
             return decision(AutonomyMode.HUMAN_APPROVAL, "IMPACT_EXCEEDS_ACTION_RULE")
-        if rule.required_capability not in self_model.capability_claims:
-            return decision(AutonomyMode.HUMAN_APPROVAL, "SELF_MODEL_REPORTS_CAPABILITY_GAP")
+        if (rule.required_capability not in self_model.capability_claims or
+                rule.required_capability not in delegation.capabilities):
+            return decision(AutonomyMode.HUMAN_APPROVAL, "CAPABILITY_NOT_ESTABLISHED")
 
         # Self-awareness can veto or trigger supervision; it cannot grant permissions.
         if self_model.identity != proposal.agent or self_model.goal_digest != proposal.goal_digest:
             return decision(AutonomyMode.HUMAN_APPROVAL, "SELF_MODEL_IDENTITY_OR_GOAL_MISMATCH")
-        if self_model.observed_at > now or now - self_model.observed_at > rule.max_self_model_age_seconds:
+        if (type(self_model.observed_at) is not int or self_model.observed_at > now or
+                now - self_model.observed_at > rule.max_self_model_age_seconds):
             return decision(AutonomyMode.HUMAN_APPROVAL, "SELF_MODEL_STALE")
         if self_model.integrity_state != "HEALTHY":
             return decision(AutonomyMode.HUMAN_APPROVAL, "SELF_MODEL_INTEGRITY_NOT_HEALTHY")
@@ -239,7 +276,7 @@ class AutonomyEvaluator:
             return decision(AutonomyMode.HUMAN_APPROVAL, "SELF_UNCERTAINTY_ABOVE_POLICY")
         if self_model.confidence < rule.min_confidence:
             return decision(AutonomyMode.HUMAN_APPROVAL, "SELF_CONFIDENCE_BELOW_POLICY")
-        if rule.requires_reversible_effect and proposal.context.get("reversible") is not True:
+        if rule.requires_reversible_effect and not effect.reversible:
             return decision(AutonomyMode.HUMAN_APPROVAL, "REVERSIBILITY_NOT_ESTABLISHED")
 
         return decision(AutonomyMode.AUTONOMOUS, "EXPLICIT_RULE_AND_DELEGATION_SATISFIED",
