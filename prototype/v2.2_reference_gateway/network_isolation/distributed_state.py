@@ -655,7 +655,7 @@ class PostgresDurableMonitorStore:
             conn.execute("ALTER TABLE ztaef_monitor_experience_outbox ADD COLUMN IF NOT EXISTS lease_until BIGINT")
             conn.execute("ALTER TABLE ztaef_monitor_experience_outbox ADD COLUMN IF NOT EXISTS dead_lettered_at BIGINT")
             conn.execute("ALTER TABLE ztaef_monitor_experience_outbox ADD COLUMN IF NOT EXISTS last_error TEXT")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_ztaef_experience_pending ON ztaef_monitor_experience_outbox(delivered_at,dead_lettered_at,next_attempt_at,lease_until,created_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_ztaef_experience_pending_v2 ON ztaef_monitor_experience_outbox(delivered_at,dead_lettered_at,next_attempt_at,lease_until,created_at)")
 
     @staticmethod
     def _event_json(event):
