@@ -3,11 +3,13 @@ from threading import Event, Thread
 
 
 class TimeoutSweeper:
-    def __init__(self, store, on_finding, interval_seconds: float = 1.0):
+    def __init__(self, store, on_finding, interval_seconds: float = 1.0,
+                 on_experience=None):
         if interval_seconds <= 0:
             raise ValueError("sweep interval must be positive")
         self.store = store
         self.on_finding = on_finding
+        self.on_experience = on_experience
         self.interval_seconds = float(interval_seconds)
         self._stop = Event()
         self._thread = None
@@ -28,7 +30,22 @@ class TimeoutSweeper:
                 item["operation_id"], result, now=now
             )
             attempted.append({"operation_id": item["operation_id"], "result": result})
-        return {"expired": expired, "containment_attempts": attempted}
+        experience_attempts = []
+        if self.on_experience is not None:
+            for item in self.store.pending_experience_validations():
+                status = self.store.status(item["operation_id"])
+                try:
+                    result = self.on_experience(status, item["event"])
+                except Exception:
+                    result = "PENDING_RETRY"
+                self.store.record_experience_validation_attempt(
+                    item["operation_id"], result, now=now
+                )
+                experience_attempts.append({
+                    "operation_id": item["operation_id"], "result": result
+                })
+        return {"expired": expired, "containment_attempts": attempted,
+                "experience_validation_attempts": experience_attempts}
 
     def _run(self):
         while not self._stop.is_set():
