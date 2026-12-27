@@ -65,7 +65,7 @@ class PostgresBackendsTests(unittest.TestCase):
             db.execute("INSERT INTO ztaef_quarantine_latch VALUES(1,FALSE,'','',0,'')")
             db.execute("DELETE FROM ztaef_audit_heads")
             db.execute("TRUNCATE ztaef_source_sequences CASCADE")
-            db.execute("TRUNCATE ztaef_monitor_evidence,ztaef_monitor_quarantine,ztaef_monitor_containment_outbox,ztaef_monitor_operations CASCADE")
+            db.execute("TRUNCATE ztaef_monitor_evidence,ztaef_monitor_quarantine,ztaef_monitor_containment_outbox,ztaef_monitor_experience_outbox,ztaef_monitor_operations CASCADE")
             db.execute("TRUNCATE ztaef_telemetry_challenges,ztaef_telemetry_sequences,ztaef_challenge_request_nonces,ztaef_challenge_rate CASCADE")
             db.execute("TRUNCATE ztaef_runtime_challenges,ztaef_runtime_sequences CASCADE")
             db.execute("TRUNCATE ztaef_agent_experience,ztaef_self_model_history,ztaef_self_model_current,ztaef_self_model_audit CASCADE")
@@ -162,6 +162,15 @@ class PostgresBackendsTests(unittest.TestCase):
             status = self.monitor_store.ingest(event, digest, now=102)
         self.assertEqual(status["state"], "CONSISTENT")
         self.assertFalse(status["quarantined"])
+        pending = self.monitor_store.pending_experience_validations()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["event"].source, "resource")
+        self.assertEqual(pending[0]["event"].observed_at, 102)
+        self.monitor_store.record_experience_validation_attempt("monitor-op", "PENDING_RETRY", now=103)
+        restarted = PostgresDurableMonitorStore(self.dsn, self.monitor, 5)
+        self.assertEqual(len(restarted.pending_experience_validations()), 1)
+        restarted.record_experience_validation_attempt("monitor-op", "VALIDATED", now=104)
+        self.assertEqual(restarted.pending_experience_validations(), [])
 
     def test_monitor_timeout_and_containment_outbox_survive_store_restart(self):
         digest = "2" * 64
