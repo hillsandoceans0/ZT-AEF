@@ -11,7 +11,7 @@ Connect the persistent self-model and independently validated experience ledger 
 - `self_model_client.py`: mTLS agent client for current self-model, history, validated experience reads, and revision-checked snapshot writes.
 - `network_isolation/experience_validation_service.py`: separate mTLS service. Only the monitor workload identity may submit a validation request. The service requires a consistent three-source monitor result, signs the canonical experience envelope using a dedicated AWS KMS Ed25519 key, and stores it through `PostgresSelfModelStore`.
 - `metacognitive_runtime.py`: deterministic contradiction evaluator comparing agent predictions with validator-signed outcomes and independent runtime-integrity evidence.
-- `runtime_integrity_evidence.py`: agent-side Ed25519 verifier for signed decisions from the independent hardware-attestation service. Raw caller-provided dictionaries are no longer accepted as runtime-integrity proof.
+- `runtime_integrity_evidence.py`: agent-side Ed25519 verifier for signed decisions from the independent hardware-attestation service. A durable replay guard atomically enforces strictly increasing sequence numbers and one-time event IDs. SQLite WAL with FULL synchronous commits is provided for single-host deployments; PostgreSQL advisory-lock transactions support shared multi-host deployments. Replay-store errors fail closed.
 - `runtime_attestation.py`: dedicated KMS decision signer that can sign only accepted results returned by the hardware-quote verifier. The actual TPM/Nitro/TEE quote provider remains deployment-specific and must be configured.
 - `monitor_service.py`: queues a consistent three-source result for experience validation over mTLS.
 - Monitor persistence now includes a separate experience-validation outbox in SQLite and PostgreSQL. The periodic sweeper retries unacknowledged deliveries after restart; the deterministic event ID and validator-side uniqueness constraint make retries idempotent. Only an explicit `VALIDATED` response acknowledges delivery.
@@ -45,18 +45,18 @@ Configure:
 - `SELF_MODEL_DATABASE_URL` (TLS-verified PostgreSQL DSN)
 - `self-model-server.crt/key`
 - `monitor-self-model-client.crt/key`
-- Agent-side runtime-integrity trust configuration: pinned Ed25519 public key for the dedicated attestation-service KMS key, exact verifier ID, expected agent ID, and a bounded evidence age.
+- Agent-side runtime-integrity trust configuration: pinned Ed25519 public key for the dedicated attestation-service KMS key, exact verifier ID, expected agent ID, bounded evidence age, and a durable replay-store DSN/path. Use a TLS-verified PostgreSQL replay store for multi-host deployments; use a persistent, access-restricted local volume for SQLite single-host deployments.
 
 The validator IAM role should have only `DescribeKey`, `GetPublicKey`, and `Sign` for its dedicated key ARN, restricted to `ED25519_SHA_512`. The monitor client certificate must carry the exact URI SAN `spiffe://ztaef/monitor`; the agent client certificate must carry `spiffe://ztaef/agent`.
 
 ## Verification scope and remaining work
 
-Unit tests cover contradiction handling, validated-evidence provenance, capability-claim conservatism, and integrity disagreement. The existing PostgreSQL integration suite covers persistence and signed evidence. CI must validate the new Compose profile and all tests before this milestone is called verified.
+Unit tests cover contradiction handling, validated-evidence provenance, capability-claim conservatism, integrity disagreement, replay rejection, sequence rollback rejection, acceptance of higher sequences, and persistence across verifier restart. CI must validate the new Compose profile and all tests before this milestone is called verified.
 
 Remaining integration work includes:
-- Wire the adapter into the actual Darsa runtime lifecycle and initialize its first self-model.
+- Wire the adapter into the target runtime lifecycle and initialize its first self-model.
 - Add operational backoff, bounded retry/dead-letter alerting and concurrent-worker claim/lease semantics to the durable experience outbox; current implementation retries pending records on each sweeper pass and is a single-monitor baseline, not yet a horizontally scaled dispatcher.
-- Add a production integration probe with real KMS and managed PostgreSQL, plus mTLS negative tests for the new service.
+- Add a production integration probe with real KMS and managed PostgreSQL, including PostgreSQL replay-guard concurrency/restart tests and mTLS negative tests for the new service.
 - Add calibrated multi-observation capability updates rather than adjusting capability claims from single outcomes.
 - Connect metacognitive anomaly outputs to the live autonomy evaluator as a veto/escalation input, without allowing them to create authority.
 - Test revocation, key rotation, validator outage, concurrent self-model revisions, and monitor/validator compromise boundaries.
