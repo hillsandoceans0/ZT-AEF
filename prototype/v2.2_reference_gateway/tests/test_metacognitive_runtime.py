@@ -33,7 +33,7 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
         )
         self.integrity_verifier = RuntimeIntegrityEvidenceVerifier(
             {"attestation-service": public}, expected_agent_id="darsa-agent",
-            max_age_seconds=30,
+            max_age_seconds=30, clock=lambda: 1001,
         )
         self.engine = MetacognitiveEngine(
             runtime_integrity_verifier=self.integrity_verifier
