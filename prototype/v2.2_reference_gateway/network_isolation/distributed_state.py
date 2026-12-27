@@ -644,6 +644,11 @@ class PostgresDurableMonitorStore:
                 attempts BIGINT NOT NULL DEFAULT 0, last_attempt_at BIGINT,
                 last_result TEXT, delivered_at BIGINT)""")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ztaef_containment_pending ON ztaef_monitor_containment_outbox(delivered_at,created_at)")
+            conn.execute("""CREATE TABLE IF NOT EXISTS ztaef_monitor_experience_outbox(
+                operation_id TEXT PRIMARY KEY, event_json TEXT NOT NULL, created_at BIGINT NOT NULL,
+                attempts BIGINT NOT NULL DEFAULT 0, last_attempt_at BIGINT,
+                last_result TEXT, delivered_at BIGINT)""")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_ztaef_experience_pending ON ztaef_monitor_experience_outbox(delivered_at,created_at)")
 
     @staticmethod
     def _event_json(event):
@@ -746,6 +751,13 @@ class PostgresDurableMonitorStore:
                             "UPDATE ztaef_monitor_operations SET state='CONSISTENT',finding_reason=NULL,finding_sources=NULL WHERE operation_id=%s",
                             (op,),
                         )
+                        resource_event = next(item for item in events if item.source == "resource")
+                        conn.execute(
+                            """INSERT INTO ztaef_monitor_experience_outbox
+                               (operation_id,event_json,created_at,attempts,last_attempt_at,last_result,delivered_at)
+                               VALUES(%s,%s,%s,0,NULL,NULL,NULL) ON CONFLICT(operation_id) DO NOTHING""",
+                            (op,self._event_json(resource_event),now),
+                        )
                 if finding:
                     self._persist_finding(conn, op, finding, now)
                 result = True
@@ -797,6 +809,34 @@ class PostgresDurableMonitorStore:
                 """SELECT operation_id,reason,attempts,last_attempt_at,last_result,delivered_at
                     FROM ztaef_monitor_containment_outbox WHERE operation_id=%s""",
                 (operation_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def pending_experience_validations(self):
+        with _connect(self.dsn) as conn:
+            rows=conn.execute(
+                """SELECT operation_id,event_json,attempts,last_result
+                   FROM ztaef_monitor_experience_outbox WHERE delivered_at IS NULL
+                   ORDER BY created_at,operation_id""").fetchall()
+        return [{**dict(row), "event": Evidence(**json.loads(row["event_json"]))} for row in rows]
+
+    def record_experience_validation_attempt(self, operation_id, result, now=None):
+        now=int(time.time()) if now is None else int(now)
+        with _connect(self.dsn) as conn:
+            conn.execute(
+                """UPDATE ztaef_monitor_experience_outbox SET attempts=attempts+1,
+                   last_attempt_at=%s,last_result=%s,
+                   delivered_at=CASE WHEN %s='VALIDATED' THEN %s ELSE delivered_at END
+                   WHERE operation_id=%s AND delivered_at IS NULL""",
+                (now,result,result,now,operation_id),
+            )
+        return self.experience_validation_status(operation_id)
+
+    def experience_validation_status(self, operation_id):
+        with _connect(self.dsn) as conn:
+            row=conn.execute(
+                """SELECT operation_id,attempts,last_attempt_at,last_result,delivered_at
+                   FROM ztaef_monitor_experience_outbox WHERE operation_id=%s""",(operation_id,)
             ).fetchone()
         return dict(row) if row else None
 
