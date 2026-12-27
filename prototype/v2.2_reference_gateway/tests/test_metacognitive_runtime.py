@@ -46,6 +46,7 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
             "sequence_number": sequence, "integrity_state": state,
             "measurement_digest": "sha256:approved-image",
             "hardware_root_id": "tpm-root-1",
+            "attestation_key_fingerprint": "ak-fingerprint",
         }
         signature = self.integrity_key.sign(canonical(payload))
         return {"payload": payload,
