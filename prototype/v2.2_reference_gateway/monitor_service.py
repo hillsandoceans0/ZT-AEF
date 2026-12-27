@@ -8,6 +8,7 @@ from durable_monitor_store import DurableMonitorStore
 from quarantine_signing import decode_key,sign_quarantine_command
 from monitor_sweeper import TimeoutSweeper
 from telemetry_attestation import TelemetryAttestationVerifier,load_public_key
+from mtls_identity import require_peer_identity,require_peer_identity_one_of
 A=os.environ["AGENT_EVIDENCE_KEY"].encode();P=os.environ["PEP_EVIDENCE_KEY"].encode();R=os.environ["RESOURCE_RECEIPT_KEY"].encode()
 PUB={"agent":load_public_key(os.environ["AGENT_TELEMETRY_PUBLIC_KEY"]),"pep":load_public_key(os.environ["PEP_TELEMETRY_PUBLIC_KEY"]),"resource":load_public_key(os.environ["RESOURCE_TELEMETRY_PUBLIC_KEY"])}
 QKEY=decode_key(os.environ["MONITOR_QUARANTINE_PRIVATE_KEY"]);QURL=os.environ.get("RESOURCE_QUARANTINE_URL","http://resource:8081/quarantine")
