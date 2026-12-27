@@ -10,6 +10,7 @@ class TimeoutSweeper:
         self.store = store
         self.on_finding = on_finding
         self.on_experience = on_experience
+        self.worker_id = f"monitor-sweeper-{id(self)}"
         self.interval_seconds = float(interval_seconds)
         self._stop = Event()
         self._thread = None
@@ -32,14 +33,22 @@ class TimeoutSweeper:
             attempted.append({"operation_id": item["operation_id"], "result": result})
         experience_attempts = []
         if self.on_experience is not None:
-            for item in self.store.pending_experience_validations():
+            claim = getattr(self.store, "claim_experience_validations", None)
+            if claim is not None:
+                experience_items = claim(self.worker_id, now=now)
+            else:
+                # Compatibility for external store adapters; production stores
+                # implement atomic leases and bounded retry scheduling.
+                experience_items = self.store.pending_experience_validations()
+            for item in experience_items:
                 status = self.store.status(item["operation_id"])
                 try:
                     result = self.on_experience(status, item["event"])
                 except Exception:
                     result = "PENDING_RETRY"
                 self.store.record_experience_validation_attempt(
-                    item["operation_id"], result, now=now
+                    item["operation_id"], result, now=now,
+                    worker_id=self.worker_id if claim is not None else None,
                 )
                 experience_attempts.append({
                     "operation_id": item["operation_id"], "result": result
