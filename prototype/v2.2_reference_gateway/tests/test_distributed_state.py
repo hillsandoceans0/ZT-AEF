@@ -23,6 +23,9 @@ from discrepancy_monitor import DiscrepancyMonitor, issue_evidence
 from telemetry_attestation import sign_challenge_request, sign_attested_event
 from postgres_self_model_store import (ExperienceValidationError, ExperienceVerifier, PostgresSelfModelStore, SelfModelConflict, SelfModelStoreError)
 from production_identity import canonical
+from runtime_integrity_evidence import (
+    PostgresRuntimeIntegrityReplayGuard, RuntimeIntegrityEvidenceError,
+)
 
 DSN = os.environ.get("ZT_AEF_TEST_DATABASE_URL")
 
@@ -50,6 +53,7 @@ class PostgresBackendsTests(unittest.TestCase):
             challenge_request_max_age_seconds=30, challenge_rate_limit=2,
         )
         cls.runtime_store = PostgresRuntimeAttestationStore(DSN, challenge_ttl_seconds=30)
+        cls.integrity_replay_guard = PostgresRuntimeIntegrityReplayGuard(DSN)
         cls.experience_key = Ed25519PrivateKey.generate()
         cls.experience_public = cls.experience_key.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -65,9 +69,10 @@ class PostgresBackendsTests(unittest.TestCase):
             db.execute("INSERT INTO ztaef_quarantine_latch VALUES(1,FALSE,'','',0,'')")
             db.execute("DELETE FROM ztaef_audit_heads")
             db.execute("TRUNCATE ztaef_source_sequences CASCADE")
-            db.execute("TRUNCATE ztaef_monitor_evidence,ztaef_monitor_quarantine,ztaef_monitor_containment_outbox,ztaef_monitor_operations CASCADE")
+            db.execute("TRUNCATE ztaef_monitor_evidence,ztaef_monitor_quarantine,ztaef_monitor_containment_outbox,ztaef_monitor_experience_outbox,ztaef_monitor_operations CASCADE")
             db.execute("TRUNCATE ztaef_telemetry_challenges,ztaef_telemetry_sequences,ztaef_challenge_request_nonces,ztaef_challenge_rate CASCADE")
             db.execute("TRUNCATE ztaef_runtime_challenges,ztaef_runtime_sequences CASCADE")
+            db.execute("TRUNCATE ztaef_runtime_integrity_events,ztaef_runtime_integrity_highwater CASCADE")
             db.execute("TRUNCATE ztaef_agent_experience,ztaef_self_model_history,ztaef_self_model_current,ztaef_self_model_audit CASCADE")
 
     def test_identity_enrollment_rotation_revocation_and_token_replay(self):
@@ -162,6 +167,15 @@ class PostgresBackendsTests(unittest.TestCase):
             status = self.monitor_store.ingest(event, digest, now=102)
         self.assertEqual(status["state"], "CONSISTENT")
         self.assertFalse(status["quarantined"])
+        pending = self.monitor_store.pending_experience_validations()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["event"].source, "resource")
+        self.assertEqual(pending[0]["event"].observed_at, 102)
+        self.monitor_store.record_experience_validation_attempt("monitor-op", "PENDING_RETRY", now=103)
+        restarted = PostgresDurableMonitorStore(self.dsn, self.monitor, 5)
+        self.assertEqual(len(restarted.pending_experience_validations()), 1)
+        restarted.record_experience_validation_attempt("monitor-op", "VALIDATED", now=104)
+        self.assertEqual(restarted.pending_experience_validations(), [])
 
     def test_monitor_timeout_and_containment_outbox_survive_store_restart(self):
         digest = "2" * 64
@@ -177,6 +191,62 @@ class PostgresBackendsTests(unittest.TestCase):
         self.assertEqual(applied["attempts"], 2)
         restarted = PostgresDurableMonitorStore(self.dsn, self.monitor, 5)
         self.assertIsNotNone(restarted.containment_status("missing-op")["delivered_at"])
+
+    def test_postgres_experience_outbox_claims_are_exclusive_and_dead_letter(self):
+        request_digest = "e" * 64
+        operation_id = "experience-outbox-claim"
+        events = [
+            issue_evidence(self.monitor_keys["agent"], source="agent",
+                event_type="INTENT", operation_id=operation_id,
+                request_digest=request_digest, outcome="PROPOSED", observed_at=800),
+            issue_evidence(self.monitor_keys["pep"], source="pep",
+                event_type="AUTHORIZATION", operation_id=operation_id,
+                request_digest=request_digest, outcome="ALLOW", observed_at=801),
+            issue_evidence(self.monitor_keys["resource"], source="resource",
+                event_type="EFFECT", operation_id=operation_id,
+                request_digest=request_digest, outcome="SUCCEEDED", observed_at=802),
+        ]
+        for event in events:
+            status = self.monitor_store.ingest(event, request_digest, now=802)
+        self.assertEqual(status["state"], "CONSISTENT")
+
+        stores = [PostgresDurableMonitorStore(self.dsn, self.monitor, 5) for _ in range(2)]
+        def claim(index):
+            return stores[index].claim_experience_validations(
+                f"worker-{index}", now=803, lease_seconds=5, max_attempts=2
+            )
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            claimed = list(pool.map(claim, range(2)))
+        self.assertEqual(sum(len(batch) for batch in claimed), 1)
+        owner = next(batch[0]["lease_owner"] for batch in claimed if batch)
+        unleased_ack = self.monitor_store.record_experience_validation_attempt(
+            operation_id, "VALIDATED", now=803
+        )
+        self.assertIsNone(unleased_ack["delivered_at"])
+        self.assertEqual(unleased_ack["attempts"], 0)
+        failed = self.monitor_store.record_experience_validation_attempt(
+            operation_id, "PENDING_RETRY", now=803, worker_id=owner, max_attempts=2
+        )
+        self.assertEqual(failed["attempts"], 1)
+        self.assertEqual(failed["next_attempt_at"], 804)
+        self.assertEqual(
+            self.monitor_store.claim_experience_validations(
+                "too-early", now=803, max_attempts=2
+            ), []
+        )
+        retry = self.monitor_store.claim_experience_validations(
+            "worker-retry", now=804, max_attempts=2
+        )
+        self.assertEqual(len(retry), 1)
+        dead = self.monitor_store.record_experience_validation_attempt(
+            operation_id, "PENDING_RETRY", now=804,
+            worker_id="worker-retry", max_attempts=2,
+        )
+        self.assertEqual(dead["dead_lettered_at"], 804)
+        self.assertEqual(dead["last_error"], "PENDING_RETRY")
+        self.assertEqual(self.monitor_store.pending_experience_validations(), [])
+
+
 
     def test_postgres_challenge_authentication_and_replay_protection(self):
         key = self.telemetry_key
@@ -235,6 +305,44 @@ class PostgresBackendsTests(unittest.TestCase):
         next_challenge = self.runtime_store.issue_challenge("agent", "runtime-op-2", 502)
         with self.assertRaisesRegex(Exception, "SEQUENCE_REPLAY_OR_ROLLBACK"):
             self.runtime_store.consume_challenge("agent", "runtime-op-2", next_challenge["nonce"], 1, 503)
+
+    def test_postgres_runtime_integrity_replay_guard_persists_and_rejects_rollback(self):
+        guard = self.integrity_replay_guard
+        args = dict(verifier_id="attestor-1", agent_id="agent-1",
+                    event_id="event-1", sequence_number=7,
+                    evidence_digest="a" * 64, now=600)
+        guard.consume(**args)
+        restarted = PostgresRuntimeIntegrityReplayGuard(self.dsn)
+        with self.assertRaisesRegex(RuntimeIntegrityEvidenceError, "REPLAY_OR_SEQUENCE_ROLLBACK"):
+            restarted.consume(**args)
+        lower = {**args, "event_id": "event-0", "sequence_number": 6}
+        with self.assertRaisesRegex(RuntimeIntegrityEvidenceError, "REPLAY_OR_SEQUENCE_ROLLBACK"):
+            restarted.consume(**lower)
+        higher = {**args, "event_id": "event-8", "sequence_number": 8}
+        restarted.consume(**higher)
+
+    def test_postgres_runtime_integrity_replay_guard_is_atomic_across_workers(self):
+        guards = [PostgresRuntimeIntegrityReplayGuard(self.dsn) for _ in range(12)]
+        def consume(index):
+            return guards[index].consume(
+                verifier_id="attestor-concurrent", agent_id="agent-concurrent",
+                event_id=f"concurrent-event-{index}", sequence_number=1,
+                evidence_digest=f"{index:064x}", now=700,
+            )
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+            results = list(pool.map(lambda i: self._capture_replay_result(consume, i), range(12)))
+        self.assertEqual(results.count("accepted"), 1)
+        self.assertEqual(results.count("rejected"), 11)
+
+    @staticmethod
+    def _capture_replay_result(callback, index):
+        try:
+            callback(index)
+            return "accepted"
+        except RuntimeIntegrityEvidenceError as exc:
+            if "REPLAY_OR_SEQUENCE_ROLLBACK" not in str(exc):
+                raise
+            return "rejected"
 
     def test_concurrent_resource_instances_commit_exactly_once(self):
         instances = [PostgresResourceQuarantine(self.dsn, self.resource_public) for _ in range(12)]

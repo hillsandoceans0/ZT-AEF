@@ -74,7 +74,39 @@ class DurableMonitorStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_containment_pending
                     ON monitor_containment_outbox(delivered_at, created_at);
+                CREATE TABLE IF NOT EXISTS monitor_experience_outbox (
+                    operation_id TEXT PRIMARY KEY,
+                    event_json TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_attempt_at INTEGER,
+                    last_result TEXT,
+                    delivered_at INTEGER,
+                    next_attempt_at INTEGER NOT NULL DEFAULT 0,
+                    lease_owner TEXT,
+                    lease_until INTEGER,
+                    dead_lettered_at INTEGER,
+                    last_error TEXT
+                );
             """)
+            columns = {row["name"] for row in db.execute(
+                "PRAGMA table_info(monitor_experience_outbox)"
+            ).fetchall()}
+            migrations = {
+                "next_attempt_at": "INTEGER NOT NULL DEFAULT 0",
+                "lease_owner": "TEXT",
+                "lease_until": "INTEGER",
+                "dead_lettered_at": "INTEGER",
+                "last_error": "TEXT",
+            }
+            for column, declaration in migrations.items():
+                if column not in columns:
+                    db.execute(
+                        f"ALTER TABLE monitor_experience_outbox ADD COLUMN {column} {declaration}"
+                    )
+            db.execute("DROP INDEX IF EXISTS idx_experience_pending")
+            db.execute("""CREATE INDEX IF NOT EXISTS idx_experience_pending
+                ON monitor_experience_outbox(delivered_at, dead_lettered_at, next_attempt_at, lease_until, created_at)""")
 
     @staticmethod
     def _event_json(event: Evidence) -> str:
@@ -181,6 +213,14 @@ class DurableMonitorStore:
                         "UPDATE monitor_operations SET state='CONSISTENT', "
                         "finding_reason=NULL, finding_sources=NULL WHERE operation_id=?", (op,)
                     )
+                    resource_event = next(item for item in events if item.source == "resource")
+                    db.execute(
+                        """INSERT INTO monitor_experience_outbox
+                           (operation_id,event_json,created_at,attempts,last_attempt_at,last_result,delivered_at)
+                           VALUES(?,?,?,0,NULL,NULL,NULL)
+                           ON CONFLICT(operation_id) DO NOTHING""",
+                        (op, self._event_json(resource_event), now),
+                    )
             db.commit()
         return self.status(op)
 
@@ -243,6 +283,125 @@ class DurableMonitorStore:
                 "FROM monitor_containment_outbox WHERE operation_id=?", (operation_id,)
             ).fetchone()
             return dict(row) if row else None
+
+    def pending_experience_validations(self):
+        """Compatibility inspection API; excludes acknowledged and dead-lettered rows."""
+        now = int(time.time())
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT operation_id,event_json,attempts,last_result,next_attempt_at,
+                          lease_owner,lease_until
+                   FROM monitor_experience_outbox
+                   WHERE delivered_at IS NULL AND dead_lettered_at IS NULL
+                   ORDER BY created_at,operation_id"""
+            ).fetchall()
+        return [{**dict(row), "event": Evidence(**json.loads(row["event_json"]))} for row in rows]
+
+    def claim_experience_validations(self, worker_id: str, now: int | None = None,
+                                     lease_seconds: int = 30, limit: int = 100,
+                                     max_attempts: int = 10):
+        """Atomically lease due outbox rows; expired leases are reclaimable."""
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError("worker_id must be non-empty")
+        if lease_seconds < 1 or limit < 1 or max_attempts < 1:
+            raise ValueError("lease_seconds, limit and max_attempts must be positive")
+        now = int(time.time()) if now is None else int(now)
+        claimed = []
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """UPDATE monitor_experience_outbox
+                   SET dead_lettered_at=?, lease_owner=NULL, lease_until=NULL,
+                       last_error=COALESCE(last_error,'MAX_ATTEMPTS_EXCEEDED')
+                   WHERE delivered_at IS NULL AND dead_lettered_at IS NULL
+                     AND attempts>=? AND next_attempt_at<=?
+                     AND (lease_until IS NULL OR lease_until<=?)""",
+                (now, max_attempts, now, now),
+            )
+            rows = db.execute(
+                """SELECT operation_id,event_json,attempts,last_result,next_attempt_at
+                   FROM monitor_experience_outbox
+                   WHERE delivered_at IS NULL AND dead_lettered_at IS NULL
+                     AND attempts<? AND next_attempt_at<=?
+                     AND (lease_until IS NULL OR lease_until<=?)
+                   ORDER BY created_at,operation_id LIMIT ?""",
+                (max_attempts, now, now, limit),
+            ).fetchall()
+            for row in rows:
+                updated = db.execute(
+                    """UPDATE monitor_experience_outbox
+                       SET lease_owner=?,lease_until=?
+                       WHERE operation_id=? AND delivered_at IS NULL
+                         AND dead_lettered_at IS NULL
+                         AND (lease_until IS NULL OR lease_until<=?)""",
+                    (worker_id, now + lease_seconds, row["operation_id"], now),
+                ).rowcount
+                if updated == 1:
+                    claimed.append({**dict(row), "lease_owner": worker_id,
+                                    "lease_until": now + lease_seconds,
+                                    "event": Evidence(**json.loads(row["event_json"]))})
+            db.commit()
+        return claimed
+
+    def record_experience_validation_attempt(self, operation_id: str, result: str,
+                                             now: int | None = None,
+                                             worker_id: str | None = None,
+                                             max_attempts: int = 10,
+                                             max_backoff_seconds: int = 3600):
+        if max_attempts < 1 or max_backoff_seconds < 1:
+            raise ValueError("max_attempts and max_backoff_seconds must be positive")
+        now = int(time.time()) if now is None else int(now)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT attempts FROM monitor_experience_outbox
+                   WHERE operation_id=? AND delivered_at IS NULL
+                     AND dead_lettered_at IS NULL""", (operation_id,)
+            ).fetchone()
+            if row is None:
+                db.commit()
+                return self.experience_validation_status(operation_id)
+            attempts = int(row["attempts"]) + 1
+            dead_lettered = now if result != "VALIDATED" and attempts >= max_attempts else None
+            delay = min(max_backoff_seconds, 2 ** max(0, attempts - 1))
+            next_attempt = now if result == "VALIDATED" else now + delay
+            where = "operation_id=? AND delivered_at IS NULL AND dead_lettered_at IS NULL"
+            params = [attempts, now, result, result, now, next_attempt,
+                      dead_lettered, None if result == "VALIDATED" else result,
+                      operation_id]
+            if worker_id is not None:
+                where += " AND lease_owner=? AND lease_until>?"
+                params.extend((worker_id, now))
+            else:
+                where += " AND lease_owner IS NULL"
+            db.execute(
+                f"""UPDATE monitor_experience_outbox SET attempts=?,
+                    last_attempt_at=?,last_result=?,
+                    delivered_at=CASE WHEN ?='VALIDATED' THEN ? ELSE delivered_at END,
+                    next_attempt_at=?,dead_lettered_at=COALESCE(?,dead_lettered_at),
+                    last_error=?,lease_owner=NULL,lease_until=NULL
+                    WHERE {where}""",
+                tuple(params),
+            )
+            db.commit()
+        return self.experience_validation_status(operation_id)
+
+    def experience_validation_status(self, operation_id: str):
+        with self._connect() as db:
+            row=db.execute(
+                """SELECT operation_id,attempts,last_attempt_at,last_result,delivered_at,
+                          next_attempt_at,lease_owner,lease_until,dead_lettered_at,last_error
+                   FROM monitor_experience_outbox WHERE operation_id=?""",(operation_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def latest_resource_evidence(self, operation_id: str):
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT event_json FROM monitor_evidence WHERE operation_id=? "
+                "AND source='resource' ORDER BY id DESC LIMIT 1", (operation_id,)
+            ).fetchone()
+        return Evidence(**json.loads(row["event_json"])) if row else None
 
     def status(self, operation_id: str):
         with self._connect() as db:

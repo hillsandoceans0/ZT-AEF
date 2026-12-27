@@ -1,5 +1,5 @@
 """Live collector: Ed25519 challenge verification, durable correlation, containment."""
-import json,os,ssl,time
+import hashlib,json,os,ssl,time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import unquote
 from urllib.request import Request,urlopen
@@ -28,6 +28,25 @@ def normalize(envelope,source,event,outcome):
  x=VERIFY.verify_and_consume(envelope)
  if x["source"]!=source:raise ValueError("attested source does not match endpoint")
  return issue_evidence({"agent":A,"pep":P,"resource":R}[source],source=source,event_type=event,operation_id=x["operation_id"],request_digest=x["request_digest"],outcome=outcome,observed_at=x["observed_at"])
+def validate_experience(st, evidence):
+ if (not os.environ.get("EXPERIENCE_VALIDATOR_URL") or st.get("state")!="CONSISTENT"
+     or set(st.get("received_sources",[]))!={"agent","pep","resource"}):
+  return "NOT_READY"
+ payload={"agent_id":os.environ["ZT_AEF_AGENT_ID"],"operation_id":evidence.operation_id,
+  "request_digest":evidence.request_digest,"outcome":evidence.outcome,"observed_at":evidence.observed_at,
+  "monitor_state":"CONSISTENT","sources":["agent","pep","resource"]}
+ payload["evidence_digest"]=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+ ctx=ssl.create_default_context(cafile=os.environ["EXPERIENCE_VALIDATOR_TLS_CA_FILE"])
+ ctx.load_cert_chain(os.environ["EXPERIENCE_VALIDATOR_TLS_CLIENT_CERT_FILE"],os.environ["EXPERIENCE_VALIDATOR_TLS_CLIENT_KEY_FILE"])
+ req=Request(os.environ["EXPERIENCE_VALIDATOR_URL"].rstrip("/")+"/experience/validate",
+  data=json.dumps(payload,sort_keys=True,separators=(",",":")).encode(),method="POST",
+  headers={"Content-Type":"application/json","Cache-Control":"no-store"})
+ try:
+  with urlopen(req,timeout=3,context=ctx) as response:
+   result=json.loads(response.read())
+  return "VALIDATED" if result.get("status")=="VALIDATED" else "UNCONFIRMED"
+ except Exception:
+  return "PENDING_RETRY"
 def contain(st):
  if not st.get("quarantined"):return "NOT_REQUIRED"
  p={"operation_id":st["operation_id"],"reason":st.get("reason","MONITOR_DISCREPANCY"),"issued_at":int(time.time())}
@@ -63,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
     e=normalize(d["receipt"],"resource","EFFECT","SUCCEEDED");expected=e.request_digest
    else:self.send_error(404);return
    if not isinstance(expected,str) or not expected:raise ValueError("expected digest required")
-   STORE.ingest(e,expected);STORE.sweep_timeouts();s=STORE.status(e.operation_id);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(e.operation_id);self.respond(200,s)
+   STORE.ingest(e,expected);STORE.sweep_timeouts();s=STORE.status(e.operation_id);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(e.operation_id);s["experience_validation"]=STORE.experience_validation_status(e.operation_id);self.respond(200,s)
   except PermissionError as e:self.respond(403,{"error":str(e)})
   except (ValueError,KeyError,TypeError,json.JSONDecodeError) as e:self.respond(400,{"error":str(e)})
  def do_GET(self):
@@ -72,12 +91,14 @@ class Handler(BaseHTTPRequestHandler):
   except PermissionError as e:self.respond(403,{"error":str(e)});return
   op=unquote(self.path[len("/status/"):])
   if not op or "/" in op:self.respond(400,{"error":"invalid operation id"});return
-  STORE.sweep_timeouts();s=STORE.status(op);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(op);self.respond(200,s)
+  STORE.sweep_timeouts();s=STORE.status(op);s["containment"]=record(s);s["containment_delivery"]=STORE.containment_status(op)
+  s["experience_validation"]=STORE.experience_validation_status(op)
+  self.respond(200,s)
  def respond(self,n,x):
   b=json.dumps(x,sort_keys=True).encode();self.send_response(n);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
  def log_message(self,*a):pass
 if __name__=="__main__":
- TimeoutSweeper(STORE,contain,interval_seconds=float(os.environ.get("MONITOR_SWEEP_INTERVAL_SECONDS","1"))).start()
+ TimeoutSweeper(STORE,contain,interval_seconds=float(os.environ.get("MONITOR_SWEEP_INTERVAL_SECONDS","1")),on_experience=validate_experience).start()
  server=ThreadingHTTPServer(("0.0.0.0",8090),Handler)
  if os.environ.get("MONITOR_TLS_REQUIRED","false").lower()=="true":
   tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

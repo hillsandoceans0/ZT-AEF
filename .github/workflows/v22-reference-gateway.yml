@@ -2,12 +2,12 @@ name: v2.2 Reference Gateway Tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, architecture/v2.2-unified-security]
     paths:
       - "prototype/v2.2_reference_gateway/**"
       - ".github/workflows/v22-reference-gateway.yml"
   push:
-    branches: [main]
+    branches: [main, feature/v2.3-runtime-self-model-integration]
     paths:
       - "prototype/v2.2_reference_gateway/**"
       - ".github/workflows/v22-reference-gateway.yml"
@@ -49,6 +49,10 @@ jobs:
           RESOURCE_DATABASE_URL: postgresql://ztaef:test@postgres:5432/ztaef?sslmode=disable
           MONITOR_DATABASE_URL: postgresql://ztaef:test@postgres:5432/ztaef?sslmode=disable
           TELEMETRY_DATABASE_URL: postgresql://ztaef:test@postgres:5432/ztaef?sslmode=disable
+          SELF_MODEL_DATABASE_URL: postgresql://ztaef:test@postgres:5432/ztaef?sslmode=disable
+          ZT_AEF_AGENT_ID: darsa-agent
+          EXPERIENCE_VALIDATOR_ID: validator-test
+          EXPERIENCE_VALIDATOR_KMS_KEY_ID: alias/test-validator
           POSTGRES_PASSWORD: test
           ZT_AEF_TLS_DIR: /tmp/ztaef-test-tls
         run: docker compose -f compose.yaml -f compose.production-trust.yaml -f compose.production-trust.local.yaml --profile production-trust --profile local-postgres config --quiet

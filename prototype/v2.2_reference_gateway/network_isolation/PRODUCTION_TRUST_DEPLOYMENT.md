@@ -60,7 +60,7 @@ After provisioning the OIDC clients, KMS keys, IAM roles, mTLS certificates, ext
 
 ```bash
 docker compose -f compose.yaml -f compose.production-trust.yaml \
-  --profile production-trust up -d monitor resource gateway
+  --profile production-trust up -d experience_validator monitor resource gateway
 ```
 
 The profile replaces the gateway's authority URL and the resource's issuer public key and switches identity/approval/resource/counter state to PostgreSQL. It does not start a database; provide TLS-verified `IDENTITY_DATABASE_URL` and `RESOURCE_DATABASE_URL` values for separate restricted roles. The fixture approval harness is not used for this production-trust path. Submit an approval from an authenticated human client before attempting an operation.
@@ -103,3 +103,46 @@ Do not use `sslmode=disable` against a production database. For production, use 
 The production profile requires mTLS on agent-to-gateway, gateway-to-authority, authority-to-identity, agent/PEP/resource-to-monitor, gateway-to-resource, and monitor-to-resource links. TLS certificate-chain validation is followed by exact SPIFFE URI-SAN authorization. The gateway accepts the agent workload identity; the authority accepts the gateway identity; the resource permits gateway identity for writes and monitor identity for quarantine; and the monitor binds evidence endpoints to agent, gateway/PEP, and resource identities. The identity API separates approval-portal, identity-admin-portal, and authority callers.
 
 This is complete mediation for the documented HTTP service routes in the prototype. It does not prove mediation of host processes, privileged containers, alternate physical interfaces, storage devices, hypervisor/firmware channels, or side effects outside the resource service. Those require deployment-specific host hardening, measured boot, platform controls, and adversarial testing.
+
+
+## Runtime self-model and independent experience validation (v2.3 integration branch)
+
+The v2.3 integration adds an `experience_validator` service and an agent-side
+`self_model_client.py` adapter. The monitor may submit a result only after it
+has reconciled agent, PEP, and resource evidence as `CONSISTENT`. The validator
+accepts that request only over mTLS from `spiffe://ztaef/monitor`, signs the
+canonical experience envelope with a dedicated AWS KMS Ed25519 key, and records
+it through the PostgreSQL self-model store. The agent can read validated
+experience and submit its own self-reported snapshot over mTLS, but cannot
+write to the experience ledger or mint validator signatures.
+
+Required additional settings:
+
+- `ZT_AEF_AGENT_ID`: configured stable agent identifier.
+- `EXPERIENCE_VALIDATOR_ID`: stable validator identity recorded in each signed event.
+- `EXPERIENCE_VALIDATOR_KMS_KEY_ID`: dedicated enabled Ed25519 `SIGN_VERIFY` key, distinct from the approval-authority issuer key.
+- `SELF_MODEL_DATABASE_URL`: TLS-verified PostgreSQL DSN for the self-model and experience tables.
+
+Additional certificates in `ZT_AEF_TLS_DIR`:
+
+- `self-model-server.crt/key`: validator/self-model service server identity (`spiffe://ztaef/experience-validator`).
+- `monitor-self-model-client.crt/key`: monitor client identity (`spiffe://ztaef/monitor`).
+- The service certificate must also include DNS SAN `experience_validator` for the Compose service URL. The agent uses its existing agent client identity (`spiffe://ztaef/agent`) when connecting to the self-model service.
+
+The validator IAM role should be restricted to `DescribeKey`, `GetPublicKey`,
+and `Sign` on the exact validator key ARN and signing algorithm
+`ED25519_SHA_512`. Do not reuse the human approval or resource-capability
+issuer key.
+
+The metacognitive engine compares agent predictions with validator-signed
+experience and independently supplied runtime-integrity evidence. Missing
+runtime-integrity evidence produces an UNKNOWN integrity state; reported
+compromise produces COMPROMISED. A single failed operation never deletes a
+capability claim. The agent-side adapter proposes a revision-checked self-model
+update; the existing gateway/PEP/resource authorization path remains mandatory.
+
+This branch is an integration step, not a production deployment certification.
+Monitor-to-validator delivery occurs after successful monitor ingestion and is
+retried when an authorized operation-status poll finds the stored resource
+evidence. A durable validator-delivery outbox and a real KMS/PostgreSQL/mTLS
+end-to-end acceptance probe remain required before production rollout.

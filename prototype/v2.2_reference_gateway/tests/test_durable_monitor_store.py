@@ -53,6 +53,16 @@ class DurableMonitorStoreTests(unittest.TestCase):
             status = self.store.ingest(evidence(source), REQUEST_DIGEST, now=NOW)
         self.assertEqual(status["state"], "CONSISTENT")
         self.assertFalse(status["quarantined"])
+        pending = self.store.pending_experience_validations()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["event"].source, "resource")
+        self.assertEqual(pending[0]["event"].observed_at, NOW)
+        self.assertEqual(pending[0]["event"].outcome, "SUCCEEDED")
+        self.store.record_experience_validation_attempt("op-durable", "PENDING_RETRY", now=NOW + 1)
+        retry = DurableMonitorStore(self.path, DiscrepancyMonitor(KEYS, max_age_seconds=30), 5)
+        self.assertEqual(len(retry.pending_experience_validations()), 1)
+        retry.record_experience_validation_attempt("op-durable", "VALIDATED", now=NOW + 2)
+        self.assertEqual(retry.pending_experience_validations(), [])
 
     def test_duplicate_source_quarantines_immediately(self):
         event = evidence("agent")
@@ -118,6 +128,82 @@ class DurableMonitorStoreTests(unittest.TestCase):
         status = self.store.ingest(evidence("resource"), REQUEST_DIGEST, now=NOW)
         self.assertEqual(status["state"], "CONSISTENT")
         self.assertFalse(status["quarantined"])
+
+
+    def test_experience_outbox_leases_backoff_and_dead_letters(self):
+        for source in ("agent", "pep", "resource"):
+            self.store.ingest(evidence(source, operation="op-outbox-lease"),
+                              REQUEST_DIGEST, now=NOW)
+
+        first = self.store.claim_experience_validations(
+            "worker-a", now=NOW, lease_seconds=5, max_attempts=2
+        )
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first[0]["lease_owner"], "worker-a")
+        unleased_ack = self.store.record_experience_validation_attempt(
+            "op-outbox-lease", "VALIDATED", now=NOW + 1
+        )
+        self.assertIsNone(unleased_ack["delivered_at"])
+        self.assertEqual(unleased_ack["attempts"], 0)
+        self.assertEqual(
+            self.store.claim_experience_validations("worker-b", now=NOW), []
+        )
+
+        failed = self.store.record_experience_validation_attempt(
+            "op-outbox-lease", "PENDING_RETRY", now=NOW,
+            worker_id="worker-a", max_attempts=2,
+        )
+        self.assertEqual(failed["attempts"], 1)
+        self.assertEqual(failed["next_attempt_at"], NOW + 1)
+        self.assertIsNone(failed["lease_owner"])
+        self.assertEqual(
+            self.store.claim_experience_validations("worker-b", now=NOW), []
+        )
+
+        second = self.store.claim_experience_validations(
+            "worker-b", now=NOW + 1, lease_seconds=5, max_attempts=2
+        )
+        self.assertEqual(len(second), 1)
+        dead = self.store.record_experience_validation_attempt(
+            "op-outbox-lease", "PENDING_RETRY", now=NOW + 1,
+            worker_id="worker-b", max_attempts=2,
+        )
+        self.assertEqual(dead["attempts"], 2)
+        self.assertEqual(dead["dead_lettered_at"], NOW + 1)
+        self.assertEqual(dead["last_error"], "PENDING_RETRY")
+        self.assertEqual(self.store.pending_experience_validations(), [])
+        self.assertEqual(
+            self.store.claim_experience_validations("worker-c", now=NOW + 100), []
+        )
+
+    def test_experience_outbox_expired_lease_can_be_reclaimed(self):
+        for source in ("agent", "pep", "resource"):
+            self.store.ingest(evidence(source, operation="op-lease-expiry"),
+                              REQUEST_DIGEST, now=NOW)
+        first = self.store.claim_experience_validations(
+            "worker-a", now=NOW, lease_seconds=5
+        )
+        self.assertEqual(len(first), 1)
+        self.assertEqual(
+            self.store.claim_experience_validations("worker-b", now=NOW + 4), []
+        )
+        stale_ack = self.store.record_experience_validation_attempt(
+            "op-lease-expiry", "VALIDATED", now=NOW + 5,
+            worker_id="worker-a",
+        )
+        self.assertIsNone(stale_ack["delivered_at"])
+        reclaimed = self.store.claim_experience_validations(
+            "worker-b", now=NOW + 5, lease_seconds=5
+        )
+        self.assertEqual(len(reclaimed), 1)
+        self.assertEqual(reclaimed[0]["lease_owner"], "worker-b")
+        delivered = self.store.record_experience_validation_attempt(
+            "op-lease-expiry", "VALIDATED", now=NOW + 5,
+            worker_id="worker-b",
+        )
+        self.assertEqual(delivered["delivered_at"], NOW + 5)
+        self.assertEqual(self.store.pending_experience_validations(), [])
+
 
 
 if __name__ == "__main__":

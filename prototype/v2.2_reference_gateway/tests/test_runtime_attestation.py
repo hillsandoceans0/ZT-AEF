@@ -1,11 +1,18 @@
 import sys
+import tempfile
 from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "network_isolation"))
 from runtime_attestation import (
-    HardwareAttestationError, RejectUnconfiguredQuoteProvider,
-    RuntimeAttestationPolicy, RuntimeAttestationVerifier,
+    HardwareAttestationError, KmsRuntimeIntegrityDecisionSigner,
+    RejectUnconfiguredQuoteProvider, RuntimeAttestationPolicy,
+    RuntimeAttestationVerifier,
+)
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from runtime_integrity_evidence import (
+    RuntimeIntegrityEvidenceVerifier, SQLiteRuntimeIntegrityReplayGuard,
 )
 
 class MemoryStore:
@@ -76,5 +83,58 @@ class RuntimeAttestationTests(unittest.TestCase):
         verifier=RuntimeAttestationVerifier(FakeQuoteProvider(self.claims),self.policy,self.store)
         with self.assertRaisesRegex(HardwareAttestationError,"FRESHNESS"):
             verifier.verify_and_consume({"payload":stale,"quote":"fixture-hardware-quote"},now=1001)
+
+
+    def test_unaccepted_hardware_result_cannot_be_signed(self):
+        signing_key = Ed25519PrivateKey.generate()
+
+        class FakeKms:
+            def sign(self, key_id, message):
+                return signing_key.sign(message)
+
+        signer = KmsRuntimeIntegrityDecisionSigner(
+            FakeKms(), "alias/runtime-integrity", "independent-attestor"
+        )
+        with self.assertRaisesRegex(
+                HardwareAttestationError, "CANNOT_BE_SIGNED"):
+            signer.sign_verified_decision(
+                {"accepted": False, "source": "agent"}, agent_id="test-agent"
+            )
+
+    def test_verified_hardware_decision_is_kms_signed_for_metacognitive_verification(self):
+        hardware_verifier = RuntimeAttestationVerifier(
+            FakeQuoteProvider(self.claims), self.policy, self.store
+        )
+        accepted = hardware_verifier.verify_and_consume(
+            {"payload": self.payload, "quote": "fixture-hardware-quote"}, now=1001
+        )
+        signing_key = Ed25519PrivateKey.generate()
+
+        class FakeKms:
+            def sign(self, key_id, message):
+                if key_id != "alias/runtime-integrity":
+                    raise AssertionError("unexpected KMS key")
+                return signing_key.sign(message)
+
+        signer = KmsRuntimeIntegrityDecisionSigner(
+            FakeKms(), "alias/runtime-integrity", "independent-attestor"
+        )
+        envelope = signer.sign_verified_decision(accepted, agent_id="test-agent")
+        public = signing_key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        with tempfile.TemporaryDirectory() as tempdir:
+            evidence_verifier = RuntimeIntegrityEvidenceVerifier(
+                {"independent-attestor": public}, expected_agent_id="test-agent",
+                replay_guard=SQLiteRuntimeIntegrityReplayGuard(
+                    tempdir + "/runtime-integrity.sqlite3"
+                ),
+                max_age_seconds=30,
+            )
+            verified = evidence_verifier.verify(envelope, now=1001)
+            self.assertTrue(verified["verified"])
+            self.assertEqual(verified["integrity_state"], "HEALTHY")
+            self.assertEqual(verified["measurement_digest"], "sha256:approved-image")
+
 
 if __name__ == "__main__": unittest.main()

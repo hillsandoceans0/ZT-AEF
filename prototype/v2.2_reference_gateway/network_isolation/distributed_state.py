@@ -644,6 +644,18 @@ class PostgresDurableMonitorStore:
                 attempts BIGINT NOT NULL DEFAULT 0, last_attempt_at BIGINT,
                 last_result TEXT, delivered_at BIGINT)""")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_ztaef_containment_pending ON ztaef_monitor_containment_outbox(delivered_at,created_at)")
+            conn.execute("""CREATE TABLE IF NOT EXISTS ztaef_monitor_experience_outbox(
+                operation_id TEXT PRIMARY KEY, event_json TEXT NOT NULL, created_at BIGINT NOT NULL,
+                attempts BIGINT NOT NULL DEFAULT 0, last_attempt_at BIGINT,
+                last_result TEXT, delivered_at BIGINT,
+                next_attempt_at BIGINT NOT NULL DEFAULT 0, lease_owner TEXT,
+                lease_until BIGINT, dead_lettered_at BIGINT, last_error TEXT)""")
+            conn.execute("ALTER TABLE ztaef_monitor_experience_outbox ADD COLUMN IF NOT EXISTS next_attempt_at BIGINT NOT NULL DEFAULT 0")
+            conn.execute("ALTER TABLE ztaef_monitor_experience_outbox ADD COLUMN IF NOT EXISTS lease_owner TEXT")
+            conn.execute("ALTER TABLE ztaef_monitor_experience_outbox ADD COLUMN IF NOT EXISTS lease_until BIGINT")
+            conn.execute("ALTER TABLE ztaef_monitor_experience_outbox ADD COLUMN IF NOT EXISTS dead_lettered_at BIGINT")
+            conn.execute("ALTER TABLE ztaef_monitor_experience_outbox ADD COLUMN IF NOT EXISTS last_error TEXT")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_ztaef_experience_pending_v2 ON ztaef_monitor_experience_outbox(delivered_at,dead_lettered_at,next_attempt_at,lease_until,created_at)")
 
     @staticmethod
     def _event_json(event):
@@ -746,6 +758,13 @@ class PostgresDurableMonitorStore:
                             "UPDATE ztaef_monitor_operations SET state='CONSISTENT',finding_reason=NULL,finding_sources=NULL WHERE operation_id=%s",
                             (op,),
                         )
+                        resource_event = next(item for item in events if item.source == "resource")
+                        conn.execute(
+                            """INSERT INTO ztaef_monitor_experience_outbox
+                               (operation_id,event_json,created_at,attempts,last_attempt_at,last_result,delivered_at)
+                               VALUES(%s,%s,%s,0,NULL,NULL,NULL) ON CONFLICT(operation_id) DO NOTHING""",
+                            (op,self._event_json(resource_event),now),
+                        )
                 if finding:
                     self._persist_finding(conn, op, finding, now)
                 result = True
@@ -799,6 +818,107 @@ class PostgresDurableMonitorStore:
                 (operation_id,),
             ).fetchone()
         return dict(row) if row else None
+
+    def pending_experience_validations(self):
+        """Compatibility inspection API; excludes acknowledged and dead-lettered rows."""
+        with _connect(self.dsn) as conn:
+            rows=conn.execute(
+                """SELECT operation_id,event_json,attempts,last_result,next_attempt_at,
+                          lease_owner,lease_until
+                   FROM ztaef_monitor_experience_outbox
+                   WHERE delivered_at IS NULL AND dead_lettered_at IS NULL
+                   ORDER BY created_at,operation_id""").fetchall()
+        return [{**dict(row), "event": Evidence(**json.loads(row["event_json"]))} for row in rows]
+
+    def claim_experience_validations(self, worker_id, now=None, lease_seconds=30,
+                                     limit=100, max_attempts=10):
+        """Claim due rows transactionally; SKIP LOCKED permits parallel workers."""
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError("worker_id must be non-empty")
+        if lease_seconds < 1 or limit < 1 or max_attempts < 1:
+            raise ValueError("lease_seconds, limit and max_attempts must be positive")
+        now = int(time.time()) if now is None else int(now)
+        with _connect(self.dsn) as conn:
+            conn.execute(
+                """UPDATE ztaef_monitor_experience_outbox
+                   SET dead_lettered_at=%s,lease_owner=NULL,lease_until=NULL,
+                       last_error=COALESCE(last_error,'MAX_ATTEMPTS_EXCEEDED')
+                   WHERE delivered_at IS NULL AND dead_lettered_at IS NULL
+                     AND attempts>=%s AND next_attempt_at<=%s
+                     AND (lease_until IS NULL OR lease_until<=%s)""",
+                (now,max_attempts,now,now),
+            )
+            rows=conn.execute(
+                """WITH candidates AS (
+                     SELECT operation_id FROM ztaef_monitor_experience_outbox
+                     WHERE delivered_at IS NULL AND dead_lettered_at IS NULL
+                       AND attempts<%s AND next_attempt_at<=%s
+                       AND (lease_until IS NULL OR lease_until<=%s)
+                     ORDER BY created_at,operation_id
+                     LIMIT %s FOR UPDATE SKIP LOCKED
+                   )
+                   UPDATE ztaef_monitor_experience_outbox AS outbox
+                   SET lease_owner=%s,lease_until=%s
+                   FROM candidates
+                   WHERE outbox.operation_id=candidates.operation_id
+                   RETURNING outbox.operation_id,outbox.event_json,outbox.attempts,
+                             outbox.last_result,outbox.next_attempt_at,
+                             outbox.lease_owner,outbox.lease_until""",
+                (max_attempts,now,now,limit,worker_id,now+lease_seconds),
+            ).fetchall()
+        return [{**dict(row), "event": Evidence(**json.loads(row["event_json"]))} for row in rows]
+
+    def record_experience_validation_attempt(self, operation_id, result, now=None,
+                                             worker_id=None, max_attempts=10,
+                                             max_backoff_seconds=3600):
+        if max_attempts < 1 or max_backoff_seconds < 1:
+            raise ValueError("max_attempts and max_backoff_seconds must be positive")
+        now=int(time.time()) if now is None else int(now)
+        with _connect(self.dsn) as conn:
+            row=conn.execute(
+                """SELECT attempts FROM ztaef_monitor_experience_outbox
+                   WHERE operation_id=%s AND delivered_at IS NULL
+                     AND dead_lettered_at IS NULL FOR UPDATE""",(operation_id,)
+            ).fetchone()
+            if row is None:
+                return self.experience_validation_status(operation_id)
+            attempts=int(row["attempts"])+1
+            dead_lettered=now if result!="VALIDATED" and attempts>=max_attempts else None
+            delay=min(max_backoff_seconds,2**max(0,attempts-1))
+            next_attempt=now if result=="VALIDATED" else now+delay
+            query="""UPDATE ztaef_monitor_experience_outbox SET attempts=%s,
+                     last_attempt_at=%s,last_result=%s,
+                     delivered_at=CASE WHEN %s='VALIDATED' THEN %s ELSE delivered_at END,
+                     next_attempt_at=%s,dead_lettered_at=COALESCE(%s,dead_lettered_at),
+                     last_error=%s,lease_owner=NULL,lease_until=NULL
+                     WHERE operation_id=%s AND delivered_at IS NULL
+                       AND dead_lettered_at IS NULL"""
+            params=[attempts,now,result,result,now,next_attempt,dead_lettered,
+                    None if result=="VALIDATED" else result,operation_id]
+            if worker_id is not None:
+                query += " AND lease_owner=%s AND lease_until>%s"
+                params.extend((worker_id, now))
+            else:
+                query += " AND lease_owner IS NULL"
+            conn.execute(query,tuple(params))
+        return self.experience_validation_status(operation_id)
+
+    def experience_validation_status(self, operation_id):
+        with _connect(self.dsn) as conn:
+            row=conn.execute(
+                """SELECT operation_id,attempts,last_attempt_at,last_result,delivered_at,
+                          next_attempt_at,lease_owner,lease_until,dead_lettered_at,last_error
+                   FROM ztaef_monitor_experience_outbox WHERE operation_id=%s""",(operation_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def latest_resource_evidence(self, operation_id):
+        with _connect(self.dsn) as conn:
+            row = conn.execute(
+                "SELECT event_json FROM ztaef_monitor_evidence WHERE operation_id=%s "
+                "AND source='resource' ORDER BY id DESC LIMIT 1", (operation_id,)
+            ).fetchone()
+        return Evidence(**json.loads(row["event_json"])) if row else None
 
     def status(self, operation_id):
         with _connect(self.dsn) as conn:
