@@ -140,6 +140,11 @@ class DurableMonitorStoreTests(unittest.TestCase):
         )
         self.assertEqual(len(first), 1)
         self.assertEqual(first[0]["lease_owner"], "worker-a")
+        unleased_ack = self.store.record_experience_validation_attempt(
+            "op-outbox-lease", "VALIDATED", now=NOW + 1
+        )
+        self.assertIsNone(unleased_ack["delivered_at"])
+        self.assertEqual(unleased_ack["attempts"], 0)
         self.assertEqual(
             self.store.claim_experience_validations("worker-b", now=NOW), []
         )
