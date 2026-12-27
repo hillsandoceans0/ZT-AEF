@@ -45,6 +45,7 @@ Configure:
 - `SELF_MODEL_DATABASE_URL` (TLS-verified PostgreSQL DSN)
 - `self-model-server.crt/key`
 - `monitor-self-model-client.crt/key`
+- Agent-side runtime-integrity trust configuration: pinned Ed25519 public key for the dedicated attestation-service KMS key, exact verifier ID, expected agent ID, and a bounded evidence age.
 
 The validator IAM role should have only `DescribeKey`, `GetPublicKey`, and `Sign` for its dedicated key ARN, restricted to `ED25519_SHA_512`. The monitor client certificate must carry the exact URI SAN `spiffe://ztaef/monitor`; the agent client certificate must carry `spiffe://ztaef/agent`.
 
