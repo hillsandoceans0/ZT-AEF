@@ -95,7 +95,12 @@ class MetacognitiveEngine:
                     "the claim is retained pending further evidence.",
                 ))
 
-        if runtime_integrity is not None:
+        if runtime_integrity is None:
+            contradictions.append(Contradiction(
+                "INDEPENDENT_RUNTIME_INTEGRITY_MISSING", "CRITICAL", None,
+                "No independently verified runtime-integrity evidence was supplied.",
+            ))
+        else:
             if not isinstance(runtime_integrity, Mapping):
                 raise ValueError("RUNTIME_INTEGRITY_EVIDENCE_INVALID")
             if runtime_integrity.get("verified") is not True:
