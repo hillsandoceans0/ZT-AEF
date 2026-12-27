@@ -1,0 +1,81 @@
+import unittest
+from metacognitive_runtime import MetacognitiveEngine
+
+
+def snapshot():
+    return {
+        "identity": "darsa-agent", "observed_at": 1000,
+        "goal_digest": "goal-1", "capability_claims": ["test_execution"],
+        "confidence": 0.9, "uncertainty": 0.1,
+        "limitations": ["cannot deploy production"], "anomalies": [],
+        "integrity_state": "HEALTHY", "experience_refs": [],
+    }
+
+
+def experience(outcome="FAILED"):
+    return {
+        "event_id": "event-1", "agent_id": "darsa-agent",
+        "operation_id": "op-1", "request_digest": "a" * 64,
+        "outcome": outcome, "observed_at": 1001,
+        "validator_id": "validator-1", "evidence_digest": "b" * 64,
+    }
+
+
+class MetacognitiveRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = MetacognitiveEngine()
+
+    def test_unvalidated_or_absent_observation_does_not_change_belief(self):
+        result = self.engine.assess(
+            snapshot(), predictions=({"operation_id": "op-1",
+                                     "expected_outcome": "SUCCEEDED"},))
+        self.assertEqual(result.contradictions, ())
+        self.assertEqual(result.proposed_snapshot["confidence"], 0.9)
+
+    def test_validated_failure_contradicts_prediction_but_does_not_delete_capability(self):
+        result = self.engine.assess(
+            snapshot(),
+            predictions=({"operation_id": "op-1",
+                          "expected_outcome": "SUCCEEDED",
+                          "capability_claim": "test_execution"},),
+            validated_experiences=(experience(),),
+        )
+        codes = {item.code for item in result.contradictions}
+        self.assertIn("PREDICTION_OUTCOME_CONTRADICTED", codes)
+        self.assertIn("CAPABILITY_RELIABILITY_CONTRADICTED", codes)
+        self.assertEqual(result.proposed_snapshot["capability_claims"], ["test_execution"])
+        self.assertEqual(result.proposed_snapshot["confidence"], 0.8)
+        self.assertEqual(result.proposed_snapshot["uncertainty"], 0.2)
+        self.assertEqual(result.proposed_snapshot["experience_refs"], ["event-1"])
+        self.assertEqual(result.proposed_snapshot["integrity_state"], "DEGRADED")
+
+    def test_independent_runtime_compromise_is_critical(self):
+        result = self.engine.assess(
+            snapshot(), runtime_integrity={"verified": True, "compromised": True})
+        self.assertEqual(result.proposed_snapshot["integrity_state"], "COMPROMISED")
+        self.assertEqual(result.contradictions[0].severity, "CRITICAL")
+
+    def test_unverified_runtime_integrity_cannot_be_ignored(self):
+        result = self.engine.assess(
+            snapshot(), runtime_integrity={"verified": False, "compromised": False})
+        self.assertEqual(result.proposed_snapshot["integrity_state"], "UNKNOWN")
+        self.assertEqual(result.contradictions[0].code,
+                         "INDEPENDENT_RUNTIME_INTEGRITY_UNVERIFIED")
+
+    def test_experience_without_validator_provenance_is_rejected(self):
+        bad = {k: v for k, v in experience().items() if k != "validator_id"}
+        with self.assertRaisesRegex(ValueError, "PROVENANCE_MISSING"):
+            self.engine.assess(snapshot(), validated_experiences=(bad,))
+
+    def test_duplicate_operation_evidence_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "DUPLICATE_VALIDATED_OPERATION"):
+            self.engine.assess(snapshot(), validated_experiences=(
+                experience(), {**experience(), "event_id": "event-2"}))
+
+    def test_capability_claims_are_never_expanded_by_learning(self):
+        result = self.engine.assess(snapshot(), validated_experiences=(experience("SUCCEEDED"),))
+        self.assertEqual(result.proposed_snapshot["capability_claims"], ["test_execution"])
+
+
+if __name__ == "__main__":
+    unittest.main()
