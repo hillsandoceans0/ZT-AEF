@@ -53,10 +53,13 @@ class MetacognitiveEngine:
         contradictions: list[Contradiction] = []
         events_by_operation: dict[str, Mapping[str, Any]] = {}
         refs: list[str] = []
+        already_seen = set(snapshot["experience_refs"])
         for event in validated_experiences:
             if not isinstance(event, Mapping):
                 raise ValueError("VALIDATED_EXPERIENCE_RECORD_INVALID")
             event_id = event.get("event_id")
+            if isinstance(event_id, str) and event_id in already_seen:
+                continue
             operation_id = event.get("operation_id")
             validator_id = event.get("validator_id")
             evidence_digest = event.get("evidence_digest")
