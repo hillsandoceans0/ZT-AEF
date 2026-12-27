@@ -53,6 +53,7 @@ class PostgresBackendsTests(unittest.TestCase):
             challenge_request_max_age_seconds=30, challenge_rate_limit=2,
         )
         cls.runtime_store = PostgresRuntimeAttestationStore(DSN, challenge_ttl_seconds=30)
+        cls.integrity_replay_guard = PostgresRuntimeIntegrityReplayGuard(DSN)
         cls.experience_key = Ed25519PrivateKey.generate()
         cls.experience_public = cls.experience_key.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw)
@@ -250,7 +251,7 @@ class PostgresBackendsTests(unittest.TestCase):
             self.runtime_store.consume_challenge("agent", "runtime-op-2", next_challenge["nonce"], 1, 503)
 
     def test_postgres_runtime_integrity_replay_guard_persists_and_rejects_rollback(self):
-        guard = PostgresRuntimeIntegrityReplayGuard(self.dsn)
+        guard = self.integrity_replay_guard
         args = dict(verifier_id="attestor-1", agent_id="agent-1",
                     event_id="event-1", sequence_number=7,
                     evidence_digest="a" * 64, now=600)
