@@ -132,10 +132,14 @@ class MetacognitiveEngine:
                 anomaly_codes.append(item.code)
         anomaly_codes = anomaly_codes[-self.max_anomalies:]
 
+        # Apply learning deltas only once per stable contradiction code. Repeated
+        # polling of the same integrity condition must not erode confidence forever.
+        new_contradictions = [item for item in contradictions
+                              if item.code not in snapshot["anomalies"]]
         confidence = max(0.0, float(snapshot["confidence"]) -
-                         self.confidence_step * len(contradictions))
+                         self.confidence_step * len(new_contradictions))
         uncertainty = min(1.0, float(snapshot["uncertainty"]) +
-                          self.uncertainty_step * len(contradictions))
+                          self.uncertainty_step * len(new_contradictions))
         integrity = snapshot["integrity_state"]
         if (runtime_integrity is not None and runtime_integrity.get("verified") is True
                 and runtime_integrity.get("compromised") is False
