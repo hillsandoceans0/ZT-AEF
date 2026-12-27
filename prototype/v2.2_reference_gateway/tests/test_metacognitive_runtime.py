@@ -70,6 +70,14 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
         self.assertEqual(result.contradictions[0].code,
                          "INDEPENDENT_RUNTIME_INTEGRITY_MISSING")
 
+    def test_fresh_verified_runtime_can_resolve_unknown_state(self):
+        unknown = self.engine.assess(snapshot()).proposed_snapshot
+        result = self.engine.assess(
+            unknown, runtime_integrity={"verified": True, "compromised": False})
+        self.assertEqual(result.proposed_snapshot["integrity_state"], "HEALTHY")
+        self.assertNotIn("INDEPENDENT_RUNTIME_INTEGRITY_MISSING",
+                         result.proposed_snapshot["anomalies"])
+
     def test_experience_without_validator_provenance_is_rejected(self):
         bad = {k: v for k, v in experience().items() if k != "validator_id"}
         with self.assertRaisesRegex(ValueError, "PROVENANCE_MISSING"):
