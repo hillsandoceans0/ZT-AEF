@@ -14,7 +14,7 @@ Connect the persistent self-model and independently validated experience ledger 
 - `runtime_integrity_evidence.py`: agent-side Ed25519 verifier for signed decisions from the independent hardware-attestation service. A durable replay guard atomically enforces strictly increasing sequence numbers and one-time event IDs. SQLite WAL with FULL synchronous commits is provided for single-host deployments; PostgreSQL advisory-lock transactions support shared multi-host deployments. Replay-store errors fail closed.
 - `runtime_attestation.py`: dedicated KMS decision signer that can sign only accepted results returned by the hardware-quote verifier. The actual TPM/Nitro/TEE quote provider remains deployment-specific and must be configured.
 - `monitor_service.py`: queues a consistent three-source result for experience validation over mTLS.
-- Monitor persistence now includes a separate experience-validation outbox in SQLite and PostgreSQL. The periodic sweeper retries unacknowledged deliveries after restart; the deterministic event ID and validator-side uniqueness constraint make retries idempotent. Only an explicit `VALIDATED` response acknowledges delivery.
+- Monitor persistence includes a separate experience-validation outbox in SQLite and PostgreSQL. Workers atomically claim due records with expiring leases (SQLite write transactions for single-host operation; PostgreSQL `FOR UPDATE SKIP LOCKED` for concurrent workers). Failed deliveries use capped exponential backoff, leases are reclaimable after expiry, and repeated failures enter a durable dead-letter state. The deterministic event ID and validator-side uniqueness constraint make retries idempotent. Only an explicit `VALIDATED` response acknowledges delivery.
 - `compose.production-trust.yaml`: adds the validator service to the production-trust profile and mounts dedicated server/client certificates.
 
 ## Learning and contradiction rules
@@ -51,11 +51,11 @@ The validator IAM role should have only `DescribeKey`, `GetPublicKey`, and `Sign
 
 ## Verification scope and remaining work
 
-Unit tests cover contradiction handling, validated-evidence provenance, capability-claim conservatism, integrity disagreement, replay rejection, sequence rollback rejection, acceptance of higher sequences, and persistence across verifier restart. PostgreSQL integration tests cover replay persistence, rollback rejection, and concurrent-worker atomicity. The latest CI run has passed unit tests, reference gateway unit tests, Compose validation, and PostgreSQL transactional-state tests; the isolated network-path bypass probe is still running.
+Unit tests cover contradiction handling, validated-evidence provenance, capability-claim conservatism, integrity disagreement, replay rejection, sequence rollback rejection, acceptance of higher sequences, and persistence across verifier restart. Outbox tests cover lease exclusivity, lease expiry/reclaim, retry scheduling, and dead-lettering. PostgreSQL integration tests cover replay persistence, rollback rejection, concurrent-worker atomicity, and concurrent outbox claims. The latest verified CI run passed 222 discovered unit tests (204 passed; 18 PostgreSQL-only tests run in the dedicated job), all 18 PostgreSQL integration tests, Compose validation, reference-gateway tests, and the isolated network-path bypass probe.
 
 Remaining integration work includes:
 - Wire the adapter into the target runtime lifecycle and initialize its first self-model.
-- Add operational backoff, bounded retry/dead-letter alerting and concurrent-worker claim/lease semantics to the durable experience outbox; current implementation retries pending records on each sweeper pass and is a single-monitor baseline, not yet a horizontally scaled dispatcher.
+- Connect dead-letter state to operational alerting/metrics and validate lease recovery under process termination and real multi-replica deployment.
 - Add a production integration probe with real KMS and managed PostgreSQL, plus mTLS negative tests for the new service.
 - Add calibrated multi-observation capability updates rather than adjusting capability claims from single outcomes.
 - Connect metacognitive anomaly outputs to the live autonomy evaluator as a veto/escalation input, without allowing them to create authority.
