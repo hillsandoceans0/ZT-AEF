@@ -1,8 +1,7 @@
 """Evidence-grounded metacognitive checks for the ZT-AEF runtime.
 
-Only validated experience records returned by the independent experience service
-may update the self-model. Predictions are agent-authored hypotheses, not proof.
-The engine proposes a new snapshot; it never grants execution authority.
+Only independently validated experiences and cryptographically verified runtime
+integrity envelopes may update the self-model. This engine never grants authority.
 """
 from __future__ import annotations
 
@@ -122,46 +121,28 @@ class MetacognitiveEngine:
             detail = ("No independently signed runtime-integrity evidence was supplied."
                       if runtime_integrity_envelope is None else
                       "Runtime-integrity evidence failed independent signature/policy verification.")
+            if integrity_verification_error:
+                detail += f" ({integrity_verification_error})"
+            contradictions.append(Contradiction(code, "CRITICAL", None, detail))
+        elif runtime_integrity["integrity_state"] == "COMPROMISED":
             contradictions.append(Contradiction(
-                code, "CRITICAL", None, detail +
-                (f" ({integrity_verification_error})" if integrity_verification_error else "")
+                "INDEPENDENT_RUNTIME_COMPROMISE", "CRITICAL", None,
+                "Independently signed runtime evidence reports compromise.",
             ))
-        else:
-            if runtime_integrity.get("verified") is not True:
-                contradictions.append(Contradiction(
-                "INDEPENDENT_RUNTIME_INTEGRITY_MISSING", "CRITICAL", None,
-                "No independently verified runtime-integrity evidence was supplied.",
+        elif (snapshot["integrity_state"] == "COMPROMISED"
+              and runtime_integrity["integrity_state"] == "HEALTHY"):
+            contradictions.append(Contradiction(
+                "SELF_MODEL_INTEGRITY_DISAGREES_WITH_RUNTIME", "HIGH", None,
+                "The self-model reports compromise while independently verified "
+                "runtime evidence reports healthy; preserve the discrepancy for review.",
             ))
-        else:
-            if not isinstance(runtime_integrity, Mapping):
-                raise ValueError("RUNTIME_INTEGRITY_EVIDENCE_INVALID")
-            if runtime_integrity.get("verified") is not True:
-                contradictions.append(Contradiction(
-                    "INDEPENDENT_RUNTIME_INTEGRITY_UNVERIFIED", "CRITICAL", None,
-                    "Independent runtime integrity evidence is missing or unverified.",
-                ))
-            elif runtime_integrity.get("integrity_state") == "COMPROMISED":
-                contradictions.append(Contradiction(
-                    "INDEPENDENT_RUNTIME_COMPROMISE", "CRITICAL", None,
-                    "Independently signed runtime evidence reports compromise.",
-                ))
-            elif (snapshot["integrity_state"] == "COMPROMISED"
-                  and runtime_integrity.get("integrity_state") == "HEALTHY"):
-                contradictions.append(Contradiction(
-                    "SELF_MODEL_INTEGRITY_DISAGREES_WITH_RUNTIME", "HIGH", None,
-                    "The self-model reports compromise while independently verified "
-                    "runtime evidence reports healthy; preserve the discrepancy for review.",
-                ))
 
-        # Deduplicate stable anomaly codes while preserving prior history.
         anomaly_codes = list(snapshot["anomalies"])
         for item in contradictions:
             if item.code not in anomaly_codes:
                 anomaly_codes.append(item.code)
         anomaly_codes = anomaly_codes[-self.max_anomalies:]
 
-        # Apply learning deltas only once per stable contradiction code. Repeated
-        # polling of the same integrity condition must not erode confidence forever.
         new_contradictions = [item for item in contradictions
                               if item.code not in snapshot["anomalies"]]
         confidence = max(0.0, float(snapshot["confidence"]) -
@@ -169,12 +150,10 @@ class MetacognitiveEngine:
         uncertainty = min(1.0, float(snapshot["uncertainty"]) +
                           self.uncertainty_step * len(new_contradictions))
         integrity = snapshot["integrity_state"]
-        if (runtime_integrity is not None and runtime_integrity.get("verified") is True
-                and runtime_integrity.get("integrity_state") == "HEALTHY"
+        if (runtime_integrity is not None
+                and runtime_integrity["integrity_state"] == "HEALTHY"
                 and integrity == "UNKNOWN"
                 and not any(item.severity == "CRITICAL" for item in contradictions)):
-            # A fresh independent healthy attestation can resolve UNKNOWN caused
-            # only by missing/unverified evidence. It cannot clear COMPROMISED.
             integrity = "HEALTHY"
             anomaly_codes = [code for code in anomaly_codes if code not in {
                 "INDEPENDENT_RUNTIME_INTEGRITY_MISSING",
@@ -191,7 +170,6 @@ class MetacognitiveEngine:
             "identity": snapshot["identity"],
             "observed_at": max(snapshot["observed_at"], 0),
             "goal_digest": snapshot["goal_digest"],
-            # Never automatically add/remove capability claims from one outcome.
             "capability_claims": list(snapshot["capability_claims"]),
             "confidence": confidence,
             "uncertainty": uncertainty,
@@ -200,4 +178,5 @@ class MetacognitiveEngine:
             "integrity_state": integrity,
             "experience_refs": sorted(set(snapshot["experience_refs"]) | set(refs)),
         }
-        return MetacognitiveAssessment(tuple(contradictions), proposed, tuple(sorted(set(refs))))
+        return MetacognitiveAssessment(tuple(contradictions), proposed,
+                                       tuple(sorted(set(refs))))
