@@ -5,6 +5,9 @@ hardware quote, attestation chain, nonce and measured-boot/event-log claims.
 The default provider rejects all evidence; software signatures are not hardware.
 """
 from __future__ import annotations
+import base64
+import hashlib
+import json
 import time
 from dataclasses import dataclass
 from typing import Mapping, Protocol
@@ -90,3 +93,54 @@ class RuntimeAttestationVerifier:
             "event_log_digest":payload["event_log_digest"],"hardware_root_id":root,
             "attestation_key_fingerprint":ak,"sequence_number":payload["sequence_number"],
             "verified_at":now}
+
+
+
+class KmsRuntimeIntegrityDecisionSigner:
+    """Sign a verified hardware-attestation decision for agent-side verification.
+
+    The KMS key must be dedicated to the independent attestation service and
+    pinned by public key in RuntimeIntegrityEvidenceVerifier. This class does
+    not verify hardware quotes; it only signs accepted verifier results.
+    """
+
+    def __init__(self, kms, key_id: str, verifier_id: str):
+        if not key_id or not verifier_id:
+            raise ValueError("RUNTIME_INTEGRITY_SIGNING_IDENTITY_REQUIRED")
+        self.kms = kms
+        self.key_id = key_id
+        self.verifier_id = verifier_id
+
+    def sign_verified_decision(self, result: Mapping, *, agent_id: str) -> dict:
+        if not isinstance(result, Mapping) or result.get("accepted") is not True:
+            raise HardwareAttestationError("UNVERIFIED_RUNTIME_DECISION_CANNOT_BE_SIGNED")
+        if not isinstance(agent_id, str) or not agent_id:
+            raise HardwareAttestationError("RUNTIME_AGENT_ID_REQUIRED")
+        measurement = result.get("measurement_digest")
+        hardware_root = result.get("hardware_root_id")
+        sequence = result.get("sequence_number")
+        observed_at = result.get("verified_at")
+        if (not isinstance(measurement, str) or not measurement
+                or not isinstance(hardware_root, str) or not hardware_root
+                or type(sequence) is not int or sequence < 1
+                or type(observed_at) is not int):
+            raise HardwareAttestationError("RUNTIME_DECISION_FIELDS_INVALID")
+        event_material = f"{agent_id}:{result.get('source')}:{result.get('operation_id')}:{sequence}"
+        event_id = hashlib.sha256(event_material.encode()).hexdigest()
+        payload = {
+            "agent_id": agent_id,
+            "verifier_id": self.verifier_id,
+            "event_id": event_id,
+            "observed_at": observed_at,
+            "sequence_number": sequence,
+            "integrity_state": "COMPROMISED" if result.get("compromised") is True else "HEALTHY",
+            "measurement_digest": measurement,
+            "hardware_root_id": hardware_root,
+        }
+        canonical_payload = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
+        signature = self.kms.sign(self.key_id, canonical_payload)
+        return {"payload": payload,
+                "signature": base64.b64encode(signature).decode("ascii")}
