@@ -182,6 +182,11 @@ class DurableMonitorStoreTests(unittest.TestCase):
         self.assertEqual(
             self.store.claim_experience_validations("worker-b", now=NOW + 4), []
         )
+        stale_ack = self.store.record_experience_validation_attempt(
+            "op-lease-expiry", "VALIDATED", now=NOW + 5,
+            worker_id="worker-a",
+        )
+        self.assertIsNone(stale_ack["delivered_at"])
         reclaimed = self.store.claim_experience_validations(
             "worker-b", now=NOW + 5, lease_seconds=5
         )
