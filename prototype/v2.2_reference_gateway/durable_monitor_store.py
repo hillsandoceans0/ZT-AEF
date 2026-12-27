@@ -244,6 +244,14 @@ class DurableMonitorStore:
             ).fetchone()
             return dict(row) if row else None
 
+    def latest_resource_evidence(self, operation_id: str):
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT event_json FROM monitor_evidence WHERE operation_id=? "
+                "AND source='resource' ORDER BY id DESC LIMIT 1", (operation_id,)
+            ).fetchone()
+        return Evidence(**json.loads(row["event_json"])) if row else None
+
     def status(self, operation_id: str):
         with self._connect() as db:
             op = db.execute(
