@@ -118,5 +118,44 @@ class MonitorSweeperTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+    def test_experience_outbox_retries_after_restart_until_validator_acknowledges(self):
+        store = DurableMonitorStore(self.path, self.monitor, missing_timeout_seconds=5)
+        now = 1_800_000_000
+        for source in ("agent", "pep", "resource"):
+            event_type, outcome = DiscrepancyMonitor.REQUIRED[source]
+            event = issue_evidence(
+                KEYS[source], source=source, event_type=event_type,
+                operation_id="op-experience-outbox", request_digest=REQUEST_DIGEST,
+                outcome=outcome, observed_at=now,
+            )
+            store.ingest(event, REQUEST_DIGEST, now=now)
+
+        calls = []
+        def flaky_validator(status, event):
+            calls.append((status["state"], event.source, event.observed_at))
+            return "PENDING_RETRY" if len(calls) == 1 else "VALIDATED"
+
+        first = TimeoutSweeper(
+            store, lambda status: "NOT_REQUIRED", interval_seconds=1,
+            on_experience=flaky_validator,
+        ).run_once(now=now + 1)
+        self.assertEqual(first["experience_validation_attempts"][0]["result"], "PENDING_RETRY")
+        self.assertEqual(store.pending_experience_validations()[0]["attempts"], 1)
+
+        restarted = DurableMonitorStore(
+            self.path, DiscrepancyMonitor(KEYS, max_age_seconds=30), 5
+        )
+        second = TimeoutSweeper(
+            restarted, lambda status: "NOT_REQUIRED", interval_seconds=1,
+            on_experience=flaky_validator,
+        ).run_once(now=now + 2)
+        self.assertEqual(second["experience_validation_attempts"][0]["result"], "VALIDATED")
+        self.assertEqual(restarted.pending_experience_validations(), [])
+        self.assertEqual(calls, [
+            ("CONSISTENT", "resource", now),
+            ("CONSISTENT", "resource", now),
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()
