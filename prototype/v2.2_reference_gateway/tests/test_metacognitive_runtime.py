@@ -28,7 +28,8 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
     def test_unvalidated_or_absent_observation_does_not_change_belief(self):
         result = self.engine.assess(
             snapshot(), predictions=({"operation_id": "op-1",
-                                     "expected_outcome": "SUCCEEDED"},))
+                                     "expected_outcome": "SUCCEEDED"},),
+            runtime_integrity={"verified": True, "compromised": False})
         self.assertEqual(result.contradictions, ())
         self.assertEqual(result.proposed_snapshot["confidence"], 0.9)
 
@@ -39,6 +40,7 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
                           "expected_outcome": "SUCCEEDED",
                           "capability_claim": "test_execution"},),
             validated_experiences=(experience(),),
+            runtime_integrity={"verified": True, "compromised": False},
         )
         codes = {item.code for item in result.contradictions}
         self.assertIn("PREDICTION_OUTCOME_CONTRADICTED", codes)
@@ -62,6 +64,12 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
         self.assertEqual(result.contradictions[0].code,
                          "INDEPENDENT_RUNTIME_INTEGRITY_UNVERIFIED")
 
+    def test_missing_runtime_integrity_is_unknown_not_healthy(self):
+        result = self.engine.assess(snapshot())
+        self.assertEqual(result.proposed_snapshot["integrity_state"], "UNKNOWN")
+        self.assertEqual(result.contradictions[0].code,
+                         "INDEPENDENT_RUNTIME_INTEGRITY_MISSING")
+
     def test_experience_without_validator_provenance_is_rejected(self):
         bad = {k: v for k, v in experience().items() if k != "validator_id"}
         with self.assertRaisesRegex(ValueError, "PROVENANCE_MISSING"):
@@ -73,7 +81,8 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
                 experience(), {**experience(), "event_id": "event-2"}))
 
     def test_capability_claims_are_never_expanded_by_learning(self):
-        result = self.engine.assess(snapshot(), validated_experiences=(experience("SUCCEEDED"),))
+        result = self.engine.assess(snapshot(), validated_experiences=(experience("SUCCEEDED"),),
+                                    runtime_integrity={"verified": True, "compromised": False})
         self.assertEqual(result.proposed_snapshot["capability_claims"], ["test_execution"])
 
 
