@@ -219,6 +219,11 @@ class PostgresBackendsTests(unittest.TestCase):
             claimed = list(pool.map(claim, range(2)))
         self.assertEqual(sum(len(batch) for batch in claimed), 1)
         owner = next(batch[0]["lease_owner"] for batch in claimed if batch)
+        unleased_ack = self.monitor_store.record_experience_validation_attempt(
+            operation_id, "VALIDATED", now=803
+        )
+        self.assertIsNone(unleased_ack["delivered_at"])
+        self.assertEqual(unleased_ack["attempts"], 0)
         failed = self.monitor_store.record_experience_validation_attempt(
             operation_id, "PENDING_RETRY", now=803, worker_id=owner, max_attempts=2
         )
