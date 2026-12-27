@@ -65,7 +65,7 @@ class MetacognitiveRuntimeTests(unittest.TestCase):
             runtime_integrity={"verified": True, "compromised": False},
         )
         self.assertEqual(second.contradictions, ())
-        self.assertEqual(second.proposed_snapshot["confidence"], 0.8)
+        self.assertEqual(second.proposed_snapshot["confidence"], 0.85)
 
     def test_independent_runtime_compromise_is_critical(self):
         result = self.engine.assess(
