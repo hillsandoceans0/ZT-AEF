@@ -66,7 +66,7 @@ class MetacognitiveRuntime:
         self.client = client
         self.engine = engine or MetacognitiveEngine()
 
-    def reconcile(self, *, predictions=(), runtime_integrity=None, now: int):
+    def reconcile(self, *, predictions=(), runtime_integrity_envelope=None, now: int):
         current = self.client.current()
         if current is None:
             raise SelfModelServiceError("SELF_MODEL_NOT_INITIALIZED")
@@ -75,7 +75,7 @@ class MetacognitiveRuntime:
         assessment = self.engine.assess(
             snapshot, predictions=tuple(predictions),
             validated_experiences=experiences,
-            runtime_integrity=runtime_integrity,
+            runtime_integrity_envelope=runtime_integrity_envelope, now=now,
         )
         stored_without_provenance = {key: value for key, value in snapshot.items()
                                      if key != "provenance"}
