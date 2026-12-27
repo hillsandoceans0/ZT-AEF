@@ -33,7 +33,7 @@ def validate_experience(st, evidence):
      or set(st.get("received_sources",[]))!={"agent","pep","resource"}):
   return "NOT_READY"
  payload={"agent_id":os.environ["ZT_AEF_AGENT_ID"],"operation_id":evidence.operation_id,
-  "request_digest":evidence.request_digest,"outcome":"SUCCEEDED","observed_at":int(time.time()),
+  "request_digest":evidence.request_digest,"outcome":evidence.outcome,"observed_at":evidence.observed_at,
   "monitor_state":"CONSISTENT","sources":["agent","pep","resource"]}
  payload["evidence_digest"]=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest()
  ctx=ssl.create_default_context(cafile=os.environ["EXPERIENCE_VALIDATOR_TLS_CA_FILE"])
