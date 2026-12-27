@@ -53,6 +53,16 @@ class DurableMonitorStoreTests(unittest.TestCase):
             status = self.store.ingest(evidence(source), REQUEST_DIGEST, now=NOW)
         self.assertEqual(status["state"], "CONSISTENT")
         self.assertFalse(status["quarantined"])
+        pending = self.store.pending_experience_validations()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["event"].source, "resource")
+        self.assertEqual(pending[0]["event"].observed_at, NOW)
+        self.assertEqual(pending[0]["event"].outcome, "SUCCEEDED")
+        self.store.record_experience_validation_attempt("op-durable", "PENDING_RETRY", now=NOW + 1)
+        retry = DurableMonitorStore(self.path, DiscrepancyMonitor(KEYS, max_age_seconds=30), 5)
+        self.assertEqual(len(retry.pending_experience_validations()), 1)
+        retry.record_experience_validation_attempt("op-durable", "VALIDATED", now=NOW + 2)
+        self.assertEqual(retry.pending_experience_validations(), [])
 
     def test_duplicate_source_quarantines_immediately(self):
         event = evidence("agent")
